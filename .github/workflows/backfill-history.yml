@@ -8,6 +8,11 @@ on:
       batch:
         description: Max dates per market per run
         default: "10"
+      mode:
+        description: Advance new dates or retry unresolved dates
+        type: choice
+        options: [advance, retry]
+        default: advance
 permissions:
   contents: read
 concurrency:
@@ -25,6 +30,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run backfill
         env:
+          BACKFILL_MODE: ${{ inputs.mode }}
           BACKFILL_DAYS: ${{ inputs.days }}
           BACKFILL_BATCH: ${{ inputs.batch }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

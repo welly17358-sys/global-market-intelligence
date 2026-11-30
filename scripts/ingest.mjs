@@ -72,5 +72,5 @@ function isTaiwanTradingDay(iso) {
 }
 let failures=0;
 try { await mark('technews','success',await technews()); } catch(e){failures++;console.error(e.message);await mark('technews','error',0,e.message);}
-for(const market of ['TWSE','TPEx']){const id=market.toLowerCase();try{await capacity();const u=await universe(market);let result;const errors=[];for(const day of days(5)){try{result=await daily(market,day,u);await mark(id,result.status,result.count,`Verified trading date ${day}; ${errors.join('; ')}`);break}catch(e){errors.push(`${day}: ${e.message}`);await sleep(1200)}}if(!result)throw Error(errors.join('; '));}catch(e){failures++;console.error(e.message);await mark(id,'error',0,e.message)}}
+for(const market of ['TWSE','TPEx']){const id=market.toLowerCase();try{await capacity();const u=await universe(market);let result;const errors=[];for(const day of days(5)){try{result=await daily(market,day,u);await mark(id,result.status,result.count,`Verified trading date ${day}; ${errors.join('; ')}`);break}catch(e){errors.push(`${day}: ${e.message}`);await sleep(1200)}}if(!result)throw Error(errors.join('; '));}catch(e){failures++;console.error(`${market}: ${e.message}`);await mark(id,'error',0,e.message)}}
 if(failures)process.exitCode=1;

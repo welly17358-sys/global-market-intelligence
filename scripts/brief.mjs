@@ -1,41 +1,76 @@
+import {universe,daily,capacity,days} from './market.mjs';
+import { XMLParser } from 'fast-xml-parser';
 import { createHash } from 'node:crypto';
-const base=process.env.SUPABASE_URL?.replace(/\/$/,'');
-const key=process.env.SUPABASE_SERVICE_ROLE_KEY;
-if(!base||!key)throw Error('Missing Supabase credentials');
-const headers={apikey:key,'Content-Type':'application/json'};
-async function api(path,opts={}) {
-  const r = await fetch(`${base}/rest/v1/${path}`, {
-    headers, ...opts, signal: AbortSignal.timeout(25000)
-  });
-  const body = await r.text();
-  if (!r.ok) throw new Error(`Supabase ${r.status} ${path}: ${body.slice(0,1000)}`);
-  if (!body.trim()) return null; // POST with Prefer: return=minimal may return 201 + empty body
-  try { return JSON.parse(body); }
-  catch (err) { throw new Error(`Invalid JSON from ${path} (HTTP ${r.status}): ${body.slice(0,300)}`, {cause:err}); }
+
+const base = process.env.SUPABASE_URL?.replace(/\/$/, '');
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (!base || !key) throw new Error('Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY');
+const headers = { apikey: key, 'Content-Type': 'application/json' };
+const parser = new XMLParser({ ignoreAttributes: false, processEntities: false });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function request(url, options = {}) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(25000), ...options });
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}: ${url}`);
+  return r;
 }
-const categories=[
- ['政策與總體經濟',/聯準會|fed|利率|通膨|cpi|關稅|出口管制|制裁|央行|非農|匯率|貿易戰|關稅|財政|美中/i],
- ['半導體與記憶體',/台積電|晶圓|半導體|晶片|封裝|hbm|dram|nand|記憶體|先進製程|gpu|輝達|nvidia/i],
- ['AI 與資料中心',/人工智慧|\bai\b|資料中心|伺服器|算力|雲端|模型|anthropic|openai/i],
- ['車用電子',/電動車|車用|自駕|adas|tcu|sdv|汽車|車廠|電池/i],
- ['能源與電網',/能源|電網|儲能|太陽能|風電|核能|電力/i],
- ['生技與醫療',/生技|製藥|新藥|醫療|臨床試驗/i]
-];
-const strong=/財報|法說|營收|獲利|上修|下修|停產|禁令|出口管制|關稅|降息|升息|併購|破產|重大|裁員|缺貨|供應中斷/i;
-const trend=/技術|趨勢|研發|突破|架構|製程|量產|產能|需求|供應|路線圖|轉型|布局/i;
-function normalize(s){return s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu,'').replace(/\d+/g,'#')}
-function grams(s){const n=normalize(s),out=new Set();for(let i=0;i<n.length-1;i++)out.add(n.slice(i,i+2));return out}
-function similar(a,b){const A=grams(a),B=grams(b);let intersection=0;for(const v of A)if(B.has(v))intersection++;return intersection/Math.max(1,Math.min(A.size,B.size))}
-function classify(title){return categories.find(([_,re])=>re.test(title))?.[0]??'其他市場動態'}
-function score(title,category){let s=25;if(strong.test(title))s+=30;if(trend.test(title))s+=15;if(category==='政策與總體經濟')s+=15;if(category!=='其他市場動態')s+=10;return Math.min(s,95)}
-function dayTaipei(d){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(d)}
-const now=new Date(),since=new Date(now.getTime()-72*3600*1000).toISOString();
-const articles=await api(`news_articles?select=id,title,url,source_id,published_at&published_at=gte.${encodeURIComponent(since)}&order=published_at.desc&limit=500`);
-const clusters=[];
-for(const a of articles){if(!a.title||!a.url)continue;let match=clusters.find(c=>similar(c[0].title,a.title)>=0.78);if(match)match.push(a);else clusters.push([a])}
-const candidates=clusters.map(group=>{const a=group[0],category=classify(a.title);return {group,category,score:score(a.title,category)+Math.min(5,(group.length-1)*2),kind:strong.test(a.title)||category==='政策與總體經濟'?'event':'trend'}}).filter(x=>x.category!=='其他市場動態'||x.score>=60);
-const events=candidates.filter(x=>x.kind==='event').sort((a,b)=>b.score-a.score).slice(0,10);
-const trends=candidates.filter(x=>x.kind==='trend').sort((a,b)=>b.score-a.score).slice(0,5);
-const rows=[...events,...trends].map(x=>{const a=x.group[0];return {id:createHash('sha256').update(`${dayTaipei(now)}:${a.id}`).digest('hex').slice(0,32),brief_date:dayTaipei(now),kind:x.kind,category:x.category,title:a.title,summary:`${x.category}相關動態：${a.title}。此為依新聞標題產生的事件提示，尚未驗證內文或實際股價影響。`,importance_score:x.score,source_urls:x.group.map(z=>({title:z.title,url:z.url,source:z.source_id,published_at:z.published_at})).slice(0,5),generated_at:now.toISOString()}});
-if(rows.length)await api('market_briefs?on_conflict=id',{method:'POST',headers:{...headers,Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(rows)});
-console.log(`brief: scanned=${articles.length}, clusters=${clusters.length}, selected=${rows.length}, events=${events.length}, trends=${trends.length}`);
+async function upsert(table, rows, conflict) {
+  for (let i = 0; i < rows.length; i += 200) {
+    const response = await request(`${base}/rest/v1/${table}?on_conflict=${encodeURIComponent(conflict)}`, {
+      method: 'POST', headers: { ...headers, Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(rows.slice(i, i + 200))
+    });
+    await response.arrayBuffer();
+  }
+}
+async function mark(source, status, count, detail = '') {
+  await request(`${base}/rest/v1/sync_logs`, { method: 'POST', headers,
+    body: JSON.stringify({ source_id: source, status, records_count: count, detail: detail.slice(0,500), finished_at: new Date().toISOString() }) });
+  if (status === 'success') await request(`${base}/rest/v1/sources?id=eq.${source}`, {
+    method: 'PATCH', headers, body: JSON.stringify({ last_success_at: new Date().toISOString() }) });
+}
+function array(v) { return v == null ? [] : Array.isArray(v) ? v : [v]; }
+function plain(v) { return String(typeof v === 'object' ? (v?.['#text'] ?? '') : (v ?? '')).replace(/<[^>]*>/g, '').trim(); }
+function numeric(v) {
+  const s = String(v ?? '').replaceAll(',', '').trim();
+  if (!s || ['--','-','N/A'].includes(s)) return null;
+  const n = Number(s); return Number.isFinite(n) ? n : null;
+}
+function dateOf(raw) {
+  const s = String(raw ?? '').trim();
+  let iso = null;
+  if (/^\d{7}$/.test(s)) iso = `${Number(s.slice(0,3))+1911}-${s.slice(3,5)}-${s.slice(5,7)}`;
+  else if (/^\d{8}$/.test(s)) iso = `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)}`;
+  else if (/^\d{4}-\d\d-\d\d$/.test(s)) iso = s;
+  if (!iso || Number.isNaN(Date.parse(iso+'T00:00:00Z'))) return null;
+  return iso;
+}
+async function technews() {
+  const xml = await (await request('https://technews.tw/feed/', { headers: {'User-Agent':'GlobalMarketIntelligence/1.7'} })).text();
+  const feed = parser.parse(xml);
+  const entries = array(feed?.rss?.channel?.item ?? feed?.feed?.entry);
+  if (!entries.length) throw new Error('RSS contains no entries');
+  const rows = entries.slice(0,100).map(e => {
+    const title = plain(e.title).slice(0,500);
+    const url = plain(e.link?.['@_href'] ?? e.link);
+    if (!title || !/^https?:\/\//.test(url)) return null;
+    const stamp = e.pubDate ?? e.published ?? e.updated;
+    const parsedDate = stamp ? new Date(stamp) : null;
+    return { id: createHash('sha256').update(url).digest('hex').slice(0,32),
+      source_id:'technews', title, url, category:'科技',
+      published_at: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : null };
+  }).filter(Boolean);
+  if (!rows.length) throw new Error('RSS has no usable articles');
+  await upsert('news_articles',rows,'id');
+  return rows.length;
+}
+function taipeiDate() {
+  return new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Taipei', year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
+}
+function isTaiwanTradingDay(iso) {
+  const weekday = new Date(`${iso}T00:00:00Z`).getUTCDay();
+  return weekday !== 0 && weekday !== 6; // Holidays require exchange calendar; not inferred here.
+}
+let failures=0;
+try { await mark('technews','success',await technews()); } catch(e){failures++;console.error(e.message);await mark('technews','error',0,e.message);}
+for(const market of ['TWSE','TPEx']){const id=market.toLowerCase();try{await capacity();const u=await universe(market);let result;const errors=[];for(const day of days(5)){try{result=await daily(market,day,u);await mark(id,result.status,result.count,`Verified trading date ${day}; ${errors.join('; ')}`);break}catch(e){errors.push(`${day}: ${e.message}`);await sleep(1200)}}if(!result)throw Error(errors.join('; '));}catch(e){failures++;console.error(e.message);await mark(id,'error',0,e.message)}}
+if(failures)process.exitCode=1;

@@ -1,3 +1,4 @@
+import {universe,daily,capacity,days} from './market.mjs';
 import { XMLParser } from 'fast-xml-parser';
 import { createHash } from 'node:crypto';
 
@@ -69,45 +70,7 @@ function isTaiwanTradingDay(iso) {
   const weekday = new Date(`${iso}T00:00:00Z`).getUTCDay();
   return weekday !== 0 && weekday !== 6; // Holidays require exchange calendar; not inferred here.
 }
-async function twse() {
-  const data = await (await request('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL')).json();
-  if (!Array.isArray(data) || !data.length) throw new Error('TWSE returned no stock list');
-  const companies = [], prices = [];
-  for (const item of data) {
-    const ticker = String(item.Code ?? '').trim();
-    if (!/^\d{4,6}$/.test(ticker)) continue;
-    const tradeDate = dateOf(item.Date);
-    if (!tradeDate) continue; // never invent trading dates
-    companies.push({ticker, name: String(item.Name ?? ticker).trim(), market:'TWSE'});
-    prices.push({ticker, trade_date:tradeDate, open:numeric(item.OpeningPrice),
-      high:numeric(item.HighestPrice), low:numeric(item.LowestPrice),
-      close:numeric(item.ClosingPrice), volume:numeric(item.TradeVolume)});
-  }
-  if (!prices.length) throw new Error('TWSE response lacks valid Date rows; inspect endpoint fields before adapting');
-  await upsert('companies',companies,'ticker');
-  await upsert('stock_prices',prices,'ticker,trade_date');
-  const latest = prices.map(p => p.trade_date).sort().at(-1);
-  const today = taipeiDate();
-  const stale = latest < today && isTaiwanTradingDay(today);
-  console.log(`twse: source latest trade_date=${latest}, Taipei date=${today}, stocks=${prices.length}, status=${stale?'source_not_yet_updated':'available'}`);
-  return {count:prices.length, latest, stale};
-}
-let failures = 0;
-for (const [id, fn] of [['technews',technews],['twse',twse]]) {
-  try {
-    const n = await fn();
-    if (id === 'twse') {
-      await mark(id, n.stale ? 'stale' : 'success', n.count,
-        `Latest source trading date: ${n.latest}; Taipei calendar date: ${taipeiDate()}. Weekend/holiday handling requires exchange calendar.`);
-      console.log(`${id}: ${n.count} records; trade_date=${n.latest}; ${n.stale?'STALE source data':'source available'}`);
-    } else {
-      await mark(id,'success',n);
-      console.log(`${id}: ${n} records`);
-    }
-  } catch(e) {
-    failures++;
-    console.error(`${id}: ${e.message}`);
-    try { await mark(id,'error',0,e.message); } catch(logError) { console.error('log:',logError.message); }
-  }
-}
-if (failures) process.exitCode = 1;
+let failures=0;
+try { await mark('technews','success',await technews()); } catch(e){failures++;console.error(e.message);await mark('technews','error',0,e.message);}
+for(const market of ['TWSE','TPEx']){const id=market.toLowerCase();try{await capacity();const u=await universe(market);let result;const errors=[];for(const day of days(5)){try{result=await daily(market,day,u);await mark(id,result.status,result.count,`Verified trading date ${day}; ${errors.join('; ')}`);break}catch(e){errors.push(`${day}: ${e.message}`);await sleep(1200)}}if(!result)throw Error(errors.join('; '));}catch(e){failures++;console.error(e.message);await mark(id,'error',0,e.message)}}
+if(failures)process.exitCode=1;

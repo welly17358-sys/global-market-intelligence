@@ -1,12 +1,13 @@
 {
   "name": "global-market-intelligence",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "private": true,
   "type": "module",
   "scripts": {
     "sync": "node scripts/ingest.mjs",
     "backfill": "node scripts/backfill.mjs",
-    "brief": "node scripts/brief.mjs"
+    "brief": "node scripts/brief.mjs",
+    "screen": "node scripts/screen.mjs"
   },
   "dependencies": {
     "fast-xml-parser": "^4.5.3"

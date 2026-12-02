@@ -32,38 +32,12 @@ async function refresh(){
  }catch(e){notice.textContent='讀取失敗：'+e.message;content.textContent='請檢查 Supabase 網址、RLS 和資料表設定。'}
 }
 async function stockView(){
- content.innerHTML='<h2>台股行情查詢</h2><div id="coverage"></div><p class="subnote">可查詢完整資料庫中的股票代號；漲跌幅與均量依已儲存交易日計算，資料不足時顯示「—」。</p><input id="tickerSearch" placeholder="輸入股票代號（例如 2330）" maxlength="6"><div id="stockTable" class="tablewrap">載入中…</div>';
- const input=document.getElementById('tickerSearch'),target=document.getElementById('stockTable');
- const coverage=document.getElementById('coverage');
- try{const results=await Promise.all(['TWSE','TPEx'].map(m=>db.from('market_coverage').select('*').eq('market',m).order('trade_date',{ascending:false}).limit(1)));coverage.innerHTML=results.map((r,i)=>{const x=r.data?.[0];return `<p>${i?'上櫃':'上市'}：${x?esc(x.trade_date)+'｜'+fmt(x.received)+' / '+fmt(x.expected)+'｜待確認 '+fmt(x.missing.length):'尚未驗證'}</p>`}).join('')}catch(e){coverage.textContent='完整度讀取失敗'}
- let seq=0;
- async function render(){
-  const id=++seq,needle=input.value.trim();
-  if(needle&&!/^\d{1,6}$/.test(needle)){target.textContent='請輸入數字股票代號';return}
-  target.textContent='查詢中…';
-  try{
-   let q=db.from('companies').select('ticker,name,market').eq('active_common',true).order('ticker').limit(needle?100:60);
-   if(needle)q=q.like('ticker',`${needle}%`);
-   const r=await q;if(r.error)throw r.error;
-   const companies=r.data||[],tickers=companies.map(c=>c.ticker);
-   if(!tickers.length){target.textContent='沒有符合的股票代號';return}
-   // One query per ticker ensures accurate latest-date history; cap 60 default, 100 search.
-   const history=await Promise.all(tickers.map(async ticker=>{
-    const res=await db.from('stock_prices').select('trade_date,close,volume').eq('ticker',ticker).order('trade_date',{ascending:false}).limit(21);
-    if(res.error)throw res.error;return res.data||[];
-   }));
-   if(id!==seq)return;
-   const rows=companies.map((c,i)=>{
-    const h=history[i],today=h[0],previous=h[1];
-    const pct=today?.close!=null&&previous?.close>0?(Number(today.close)/Number(previous.close)-1)*100:null;
-    const avg=n=>h.length>=n&&h.slice(0,n).every(x=>x.volume!=null)?h.slice(0,n).reduce((s,x)=>s+Number(x.volume),0)/n:null;
-    const a5=avg(5),a20=avg(20),ratio=a20>0&&today?.volume!=null?Number(today.volume)/a20:null;
-    return `<tr><td>${esc(c.ticker)}</td><td>${esc(c.name)} (${esc(c.market)})</td><td>${esc(today?.trade_date??'—')}</td><td>${fmt(today?.close)}</td><td class="${pct>0?'pos':pct<0?'neg':''}">${pct==null?'—':(pct>0?'+':'')+pct.toFixed(2)+'%'}</td><td>${fmt(today?.volume)}</td><td>${fmt(a5)}</td><td>${fmt(a20)}</td><td>${ratio==null?'—':ratio.toFixed(2)+'×'}</td></tr>`;
-   });
-   target.innerHTML='<table><thead><tr><th>代號</th><th>名稱</th><th>交易日</th><th>收盤價</th><th>日漲跌幅*</th><th>成交量(股)</th><th>5日均量</th><th>20日均量</th><th>量/20日均量</th></tr></thead><tbody>'+rows.join('')+'</tbody></table><p class="subnote">* 以資料庫中相鄰兩筆交易日收盤價計算；若缺漏交易日，可能不是實際單日漲跌幅。歷史不足不估算。預設前60檔，可輸入代號查詢。</p>';
-  }catch(e){if(id===seq)target.textContent='讀取失敗：'+e.message}
- }
- let t;input.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(render,300)});await render();
+ content.innerHTML='<h2>台股行情與技術指標</h2><div id="coverage"></div><p class="subnote">僅現行普通股；以資料庫全市場日期對齊，缺值不估算。未驗證交易日曆，整市場缺日仍可能影響指標。均量含當日，價格未還原權息。</p><input id="tickerSearch" placeholder="輸入股票代號" maxlength="6"><div id="stockTable" class="tablewrap"></div><button id="prevPage">上一頁</button> <button id="nextPage">下一頁</button> <span id="pageInfo"></span>';
+ const input=document.getElementById('tickerSearch'),target=document.getElementById('stockTable'),coverage=document.getElementById('coverage'),prev=document.getElementById('prevPage'),next=document.getElementById('nextPage'),info=document.getElementById('pageInfo');
+ let page=0,seq=0,t;
+ db.rpc('gmi_coverage',{p_days:1}).then(r=>{coverage.textContent=r.error?'完整度讀取失敗：'+r.error.message:(r.data||[]).map(x=>`${x.market} ${x.trade_date}：${x.received}/${x.expected} (${fmt(x.coverage_pct)}%)`).join(' ｜ ')});
+ async function render(){const id=++seq,needle=input.value.trim();prev.disabled=next.disabled=true;if(!/^\d{0,6}$/.test(needle)){target.textContent='請輸入數字代號';return}target.textContent='查詢中…';try{const r=await db.rpc('gmi_metrics',{p_prefix:needle,p_offset:page*50,p_limit:51});if(id!==seq)return;if(r.error)throw r.error;const rows=r.data||[];const fields=['close','return1','return3','return5','return10','return20','return60','ma5','ma10','ma20','ma60','volume','avg_volume5','avg_volume20','volume_ratio'];const labels=['收盤','1日%','3日%','5日%','10日%','20日%','60日%','MA5','MA10','MA20','MA60','成交量','5日均量','20日均量','均量比'];target.innerHTML='<table><thead><tr><th>代號</th><th>名稱</th><th>最後有效日</th><th>狀態</th>'+labels.map(x=>`<th>${x}</th>`).join('')+'</tr></thead><tbody>'+rows.slice(0,50).map(x=>`<tr><td>${esc(x.ticker)}</td><td>${esc(x.name)}</td><td>${esc(x.trade_date||'—')}</td><td>${x.trade_date&&x.trade_date===x.market_date?'當日有價':'缺當日行情'}</td>${fields.map(k=>`<td>${fmt(x[k])}</td>`).join('')}</tr>`).join('')+'</tbody></table>';info.textContent=`第 ${page+1} 頁`;prev.disabled=page===0;next.disabled=rows.length<=50;}catch(e){if(id===seq)target.textContent='讀取失敗：'+e.message}}
+ input.addEventListener('input',()=>{clearTimeout(t);page=0;++seq;t=setTimeout(render,300)});prev.onclick=()=>{if(page>0){page--;render()}};next.onclick=()=>{page++;render()};await render();
 }
 async function show(tab){active=tab;document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));content.textContent='載入中…';
  try{

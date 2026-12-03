@@ -4,7 +4,7 @@ async function api(path,opts={}){const r=await fetch(`${base}/rest/v1/${path}`,{
 async function all(path){let out=[];for(let offset=0;;offset+=500){const a=await api(`${path}&limit=500&offset=${offset}`);out.push(...a);if(a.length<500)return out;}}
 const p=(await api('gmi_rank_snapshot?select=payload&id=eq.1'))[0]?.payload;if(!p?.rows?.length)throw Error('No ranking');
 const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-if(p.trade_date===today&&new Date(p.generated_at).getTime()<=Date.now())await api('gmi_rank_history?on_conflict=signal_date',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify({signal_date:p.trade_date,captured_at:p.generated_at,payload:{version:'2.8.0',rows:p.rows.slice(0,10)}})});else console.log('No new same-day ranking; tracking existing history only');
+if(p.trade_date===today&&new Date(p.generated_at).getTime()<=Date.now())await api('gmi_rank_history?on_conflict=signal_date',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify({signal_date:p.trade_date,captured_at:p.generated_at,payload:{version:p.version||'2.8.0',rows:p.rows.slice(0,10)}})});else console.log('No new same-day ranking; tracking existing history only');
 const history=await all('gmi_rank_history?select=*&order=signal_date.desc');
 const previous=(await api('gmi_tracking_snapshot?select=payload&id=eq.1'))[0]?.payload?.rows||[];
 const old=new Map(previous.map(r=>[r.signal_date+'|'+r.ticker,r]));

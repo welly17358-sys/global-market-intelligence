@@ -53,6 +53,7 @@ async function show(tab){active=tab;document.querySelectorAll('[data-tab]').forE
  else if(tab==='screen')await screenView();
  else if(tab==='events')await eventView();
  else if(tab==='themes')await themeView();
+ else if(tab==='rank')await rankView();
  else if(tab==='backtest')await backtestView();
  else if(tab==='mops'){
   const rows=await query('mops_disclosures','ticker,title,url,published_at',60,'published_at');
@@ -122,4 +123,11 @@ async function backtestView(){
  q('btRows').innerHTML=table(['持有日','訊號數','有效樣本','平均%','中位數%','上漲比例%','扣成本%','扣成本勝率%','超額%','平均不利跌幅%','最差不利跌幅%'],rows.map(x=>[x.h,fmt(x.signals),fmt(x.n)+(x.n<30?'（不足）':''),...[x.mean,x.median,x.win,x.net,x.net_win,x.excess,x.adverse,x.worst].map(fmt)]));
  q('btCompare').innerHTML=table(['策略','有效樣本','平均淨報酬','扣成本勝率','超額報酬'],p.rows.filter(x=>x.scope===m&&x.h===h).sort((a,b)=>(b.net??-Infinity)-(a.net??-Infinity)).map(x=>[names[x.strategy]||x.strategy,fmt(x.n)+(x.n<30?'（不足）':''),pct(x.net),pct(x.net_win),pct(x.excess)]));
  const details=(m==='ALL'?p.rows.filter(x=>x.strategy===k&&x.scope!=='ALL'&&x.h===h).flatMap(x=>x.details||[]):a?.details||[]).sort((a,b)=>b.signal.localeCompare(a.signal)||a.ticker.localeCompare(b.ticker)).slice(0,30);q('btDetails').innerHTML=details.length?table(['代號','訊號日','進場日','出場日','原始報酬','淨報酬'],details.map(x=>[x.ticker,x.signal,x.entry,x.exit,pct(x.ret),pct(x.net)])):'尚無明細，請重新執行新版回測。';};target.querySelectorAll('select').forEach(x=>x.onchange=render);render();
+}
+
+async function rankView(){
+ content.innerHTML='<h2>每日潛力觀察股排行</h2><div id="rankBody">讀取中…</div>';const target=document.getElementById('rankBody');const r=await db.from('gmi_rank_snapshot').select('payload').eq('id',1).maybeSingle();if(r.error)throw r.error;const p=r.data?.payload;if(!p){target.textContent='尚無快照，請執行 Market data sync';return;}
+ const labels={tech:'技術面',fundamental:'基本面',news:'新聞事件',theme:'題材市場熱度',backtest:'歷史策略'};
+ target.innerHTML=`<p>行情日期 ${esc(p.trade_date)}｜計算 ${esc(date(p.generated_at))}｜符合 ${fmt(p.eligible)} / ${fmt(p.screened)} 檔</p><p class="subnote">權重 30/25/15/20/10；缺項暫以中性50分計算並標示完整度；至少70%權重有資料、技術分有效、估算成交額至少3000萬元。題材僅使用市場熱度，避免新聞重複加分；歷史策略非個股勝率。規則未驗證，不代表上漲機率。</p><div class="tablewrap"><table><thead><tr>${['排名','代號','名稱','總分','完整度','風險扣分','題材','風險'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${p.rows.slice(0,10).map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.ticker)}</td><td><button class="stocklink" data-rank="${i}">${esc(shortName(s.name))}</button></td><td>${fmt(s.score)}</td><td>${fmt(s.coverage)}%</td><td>${fmt(s.penalty)}</td><td>${esc(s.themes.join('、'))}</td><td>${esc(s.risk.join('、')||'—')}</td></tr>`).join('')}</tbody></table></div><div id="rankDetail"></div>`;
+ target.querySelectorAll('[data-rank]').forEach(b=>b.onclick=()=>{const s=p.rows[Number(b.dataset.rank)];const d=target.querySelector('#rankDetail');d.innerHTML=`<h3>${esc(s.ticker)} ${esc(shortName(s.name))}｜評分明細</h3><div class="detailstats">${Object.entries(labels).map(([k,l])=>`<div>${l}<br><strong>${s.parts[k]==null?'缺資料（中性）':fmt(s.parts[k])+'/100'}</strong></div>`).join('')}</div><p>${esc(s.reasons.join('；')||'無額外線索')}</p><p class="subnote">營收 ${esc(s.periods.revenue||'—')}｜財報 ${esc(s.periods.financial||'—')}｜估值 ${esc(s.periods.valuation||'—')}</p>${s.hits.map(e=>`<p><a href="${esc(validUrl(e.url))}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a>｜${esc(e.direction)}</p>`).join('')}<button id="rankOpen">開啟完整個股資訊</button>`;d.querySelector('#rankOpen').onclick=()=>openStock(s);});
 }

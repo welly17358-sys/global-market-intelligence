@@ -1,5 +1,5 @@
 export const horizons=[1,3,5,10,20];
-export const strategies=['volume_breakout','bull','macd','momentum'];
+export const strategies=['volume_breakout','bull','macd','momentum','macd_volume','bull_momentum'];
 export function calculate(rows,companies){
  const dates=[...new Set(rows.map(r=>r.trade_date))].sort(), by=new Map(), groups=new Map();
  for(const r of rows){if(!by.has(r.ticker))by.set(r.ticker,new Map());by.get(r.ticker).set(r.trade_date,r)}
@@ -13,8 +13,10 @@ export function calculate(rows,companies){
  if(n>=20&&ma(5)>ma(10)&&ma(10)>ma(20))hits.push('bull');
  if(n>=36&&oldDif<=oldSig&&e12-e26>sig)hits.push('macd');
  if(n>=15&&x/run[n-6].x>1.05&&rsi>=50&&rsi<=70)hits.push('momentum');
- for(const strategy of hits)for(const scope of ['ALL',c.market])for(const h of horizons){const key=`${strategy}|${scope}|${h}`;if(!groups.has(key))groups.set(key,{strategy,scope,h,signals:0,values:[],net:[],excess:[],adverse:[]});const a=groups.get(key);a.signals++;const path=p.slice(i+1,i+h+2);if(path.length!==h+1||!path.every(valid))continue;const entry=Number(path[0].close),exit=Number(path.at(-1).close),ret=100*(exit/entry-1);a.values.push(ret);a.net.push(100*(exit*(1-.001425-.003)/(entry*(1+.001425))-1));a.adverse.push(Math.min(0,...path.map(z=>100*(Number(z.close)/entry-1))));const b=market.get(`${c.market}|${i+1}|${h}`);if(b?.[1])a.excess.push(ret-b[0]/b[1]);}
+ if(hits.includes('macd')&&n>=20&&x>ma(20)&&v/avg(run.slice(-20).map(z=>z.v))>=1.5)hits.push('macd_volume');
+ if(hits.includes('bull')&&hits.includes('momentum'))hits.push('bull_momentum');
+ for(const strategy of hits)for(const scope of ['ALL',c.market])for(const h of horizons){const key=`${strategy}|${scope}|${h}`;if(!groups.has(key))groups.set(key,{strategy,scope,h,signals:0,values:[],net:[],excess:[],adverse:[],details:[]});const a=groups.get(key);a.signals++;const path=p.slice(i+1,i+h+2);if(path.length!==h+1||!path.every(valid))continue;const entry=Number(path[0].close),exit=Number(path.at(-1).close),ret=100*(exit/entry-1);a.values.push(ret);a.net.push(100*(exit*(1-.001425-.003)/(entry*(1+.001425))-1));if(scope===c.market){a.details.push({ticker,signal:dates[i],entry:dates[i+1],exit:dates[i+h+1],ret,net:a.net.at(-1)});if(a.details.length>30)a.details.sort((a,b)=>b.signal.localeCompare(a.signal)||a.ticker.localeCompare(b.ticker)).pop();}a.adverse.push(Math.min(0,...path.map(z=>100*(Number(z.close)/entry-1))));const b=market.get(`${c.market}|${i+1}|${h}`);if(b?.[1])a.excess.push(ret-b[0]/b[1]);}
  }}
  const mean=a=>a.length?avg(a):null;const median=a=>{const s=[...a].sort((x,y)=>x-y);return s.length?(s[Math.floor((s.length-1)/2)]+s[Math.floor(s.length/2)])/2:null};
- return {start:dates[0],end:dates.at(-1),days:dates.length,stocks:companies.size,rows:[...groups.values()].map(a=>({strategy:a.strategy,scope:a.scope,h:a.h,signals:a.signals,n:a.values.length,mean:mean(a.values),median:median(a.values),win:a.values.length?100*a.values.filter(x=>x>0).length/a.values.length:null,net:mean(a.net),excess:mean(a.excess),adverse:mean(a.adverse),worst:a.adverse.length?Math.min(...a.adverse):null}))};
+ return {start:dates[0],end:dates.at(-1),days:dates.length,stocks:companies.size,rows:[...groups.values()].map(a=>({strategy:a.strategy,scope:a.scope,h:a.h,signals:a.signals,n:a.values.length,mean:mean(a.values),median:median(a.values),win:a.values.length?100*a.values.filter(x=>x>0).length/a.values.length:null,net:mean(a.net),net_win:a.net.length?100*a.net.filter(x=>x>0).length/a.net.length:null,details:a.details,excess:mean(a.excess),adverse:mean(a.adverse),worst:a.adverse.length?Math.min(...a.adverse):null}))};
 }

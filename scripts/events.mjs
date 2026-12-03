@@ -5,6 +5,11 @@ async function api(path,opts={}){const r=await fetch(`${base}/rest/v1/${path}`,{
 async function all(path){let out=[];for(let offset=0;;offset+=500){const a=await api(`${path}&limit=500&offset=${offset}`);out.push(...a);if(a.length<500)return out;}}
 // Curated thematic exposure, not a verified customer/supplier relationship.
 export const themes=[
+ ['資訊服務與系統整合',/系統整合|企業IT|資訊服務|數位轉型|凌群|訊達|敦陽科/i,['2453','6140','2480']],
+ ['資安與雲端服務',/資安|網路安全|雲端服務|cybersecurity/i,['2453','2480']],
+ ['工業電腦與Edge AI',/工業電腦|邊緣運算|Edge AI|宸曜/i,['6922','2395','6414','6166']],
+ ['航太零組件',/航太|航空扣件|航空零組件|豐達科/i,['3004','2634','4572']],
+ ['運動用品與高爾夫',/高爾夫|球具|復盛應用/i,['6670','8924']],
  ['低軌衛星',/低軌衛星|低軌道衛星|Starlink|Kuiper|LEO衛星|衛星通訊/i,['2313','3491','6285','2314']],
  ['太空資料中心',/太空資料中心|軌道資料中心|space data center|orbital data center/i,[]],
  ['AI伺服器',/AI伺服器|人工智慧伺服器|資料中心|AI server|data center/i,['2317','2382','3231','6669','2308','3017','3324','2345']],

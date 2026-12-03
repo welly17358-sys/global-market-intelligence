@@ -1,6 +1,6 @@
 {
   "name": "global-market-intelligence",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,8 @@
     "backfill": "node scripts/backfill.mjs",
     "brief": "node scripts/brief.mjs",
     "screen": "node scripts/screen.mjs",
-    "events": "node scripts/events.mjs"
+    "events": "node scripts/events.mjs",
+    "fundamentals": "node scripts/fundamentals.mjs"
   },
   "dependencies": {
     "fast-xml-parser": "^4.5.3"

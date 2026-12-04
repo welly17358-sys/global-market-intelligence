@@ -1,0 +1,20 @@
+name: Institutional history check (manual only)
+on:
+  workflow_dispatch:
+    inputs:
+      dates:
+        description: 'Comma-separated trading dates (max 5)'
+        default: '2026-12-03,2026-12-02,2026-11-20'
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PROBE_DATES: ${{ inputs.dates }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --check scripts/institutional-history-probe.mjs
+      - run: node scripts/institutional-history-probe.mjs

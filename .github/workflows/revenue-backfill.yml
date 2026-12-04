@@ -1,0 +1,33 @@
+name: Historical revenue backfill (manual only)
+on:
+  workflow_dispatch:
+    inputs:
+      end_month:
+        description: 'Latest month YYYY-MM'
+        required: true
+        default: '2026-10'
+      months:
+        description: 'Number of months (1–24)'
+        default: '1'
+        required: true
+      dry_run:
+        description: 'Validate only (no database writes)'
+        type: boolean
+        default: true
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      END_MONTH: ${{ inputs.end_month }}
+      MONTHS: ${{ inputs.months }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --check scripts/revenue-backfill.mjs
+      - run: node scripts/revenue-backfill.mjs

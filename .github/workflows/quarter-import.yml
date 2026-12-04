@@ -1,0 +1,22 @@
+name: Historical quarterly financial import (manual only)
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Validate only (no database writes)
+        type: boolean
+        default: true
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --check scripts/quarter-import.mjs
+      - run: node scripts/quarter-import.mjs

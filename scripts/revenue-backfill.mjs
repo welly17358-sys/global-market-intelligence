@@ -1,0 +1,15 @@
+import {api,capacity,sleep} from './market.mjs';
+import {pathToFileURL} from 'node:url';
+const clean=s=>s.replace(/<[^>]*>/g,'').replace(/&nbsp;|&#160;/g,' ').trim();
+const num=s=>{const t=s.replaceAll(',','').trim();return /^-?\d+(\.\d+)?$/.test(t)?Number(t):null};
+export function parseRevenue(html,period,allowed,source){
+ const [y,m]=period.split('-').map(Number);if(!new RegExp(`${y-1911}\\s*年\\s*0?${m}\\s*月`).test(clean(html)))throw Error('Period not verified');
+ const rows=new Map();for(const table of html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)){
+ const text=clean(table[1]).replace(/\s/g,'');if(!text.includes('當月營收')||!text.includes('去年同月')||!text.includes('累計'))continue;
+ for(const tr of table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+ const c=[...tr[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(x=>clean(x[1]));if(c.length<10||!allowed.has(c[0]))continue;
+ const [revenue,, ,mom,yoy,cumulative,,cumulative_yoy]=c.slice(2,10).map(num);if(revenue===null)continue;
+ if(rows.has(c[0]))throw Error('Duplicate ticker '+c[0]);rows.set(c[0],{ticker:c[0],kind:'revenue',period,source,payload:{revenue,mom,yoy,cumulative,cumulative_yoy,published_date:null,history_revised:true},fetched_at:new Date().toISOString()});}}
+ if(!rows.size)throw Error('No valid revenue rows');return [...rows.values()];}
+async function main(){const months=Number(process.env.MONTHS||1);if(!Number.isInteger(months)||months<1||months>24)throw Error('MONTHS must be 1–24');const end=process.env.END_MONTH;if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(end||''))throw Error('END_MONTH required');const dry=process.env.DRY_RUN!=='false';let failures=0;for(const market of ['TWSE','TPEx']){const allowed=new Set();for(let i=0;;i+=500){const a=await api(`companies?select=ticker&market=eq.${market}&active_common=eq.true&order=ticker&limit=500&offset=${i}`);a.forEach(x=>allowed.add(x.ticker));if(a.length<500)break;}const d=new Date(end+'-01T00:00:00Z');for(let i=0;i<months;i++,d.setUTCMonth(d.getUTCMonth()-1)){const period=d.toISOString().slice(0,7);const all=new Map();let ok=true;for(const foreign of [0,1]){const source=`https://mopsov.twse.com.tw/nas/t21/${market==='TWSE'?'sii':'otc'}/t21sc03_${d.getUTCFullYear()-1911}_${d.getUTCMonth()+1}_${foreign}.html`;try{const r=await fetch(source,{signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('HTTP '+r.status);const html=new TextDecoder('big5').decode(await r.arrayBuffer());for(const row of parseRevenue(html,period,allowed,source)){if(all.has(row.ticker))throw Error('Duplicate across files');all.set(row.ticker,row);}}catch(e){ok=false;failures++;console.error(market,period,foreign,e.message);}await sleep(3000);}console.log(market,period,all.size,'/',allowed.size,ok?'parsed':'partial',dry?'dry run':'');if(!dry&&ok){await capacity(true);const rows=[...all.values()];for(let j=0;j<rows.length;j+=200)await api('gmi_fundamentals?on_conflict=ticker,kind,period',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify(rows.slice(j,j+200))});}}}if(failures)process.exitCode=1;}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main();

@@ -1,0 +1,38 @@
+name: Institutional history backfill (manual only)
+on:
+  workflow_dispatch:
+    inputs:
+      end_date:
+        description: Fixed anchor date (keep unchanged for all batches)
+        default: '2026-12-03'
+        required: true
+      batch_offset:
+        description: '0, 10, 20, 30, 40, 50, 60, 70, 80'
+        default: '0'
+        required: true
+      dry_run:
+        description: Validate only, no database writes
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: market-data-sync
+  cancel-in-progress: false
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --check scripts/institutional-import.mjs && node --check scripts/institutional-backfill.mjs
+      - run: node scripts/institutional-backfill.mjs
+        env:
+          END_DATE: ${{ inputs.end_date }}
+          BATCH_OFFSET: ${{ inputs.batch_offset }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

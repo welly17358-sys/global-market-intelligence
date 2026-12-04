@@ -1,0 +1,33 @@
+name: Historical quarterly source check (manual only)
+on:
+  workflow_dispatch:
+    inputs:
+      year:
+        description: Gregorian year
+        default: '2026'
+        required: true
+        type: string
+      quarter:
+        description: Quarter
+        type: choice
+        options: ['1','2','3','4']
+        default: '3'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      YEAR: ${{ inputs.year }}
+      QUARTER: ${{ inputs.quarter }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Inspect official quarterly reports (no database writes)
+        run: python3 scripts/quarter-probe.py --year "$YEAR" --quarter "$QUARTER"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quarter-diagnostics
+          path: quarter-diagnostics/
+          retention-days: 3

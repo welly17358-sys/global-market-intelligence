@@ -1,6 +1,6 @@
 import {all,run} from './institutional-import.mjs';
-import {iso} from './market.mjs';
-const end=process.env.END_DATE||'2026-12-03';
+import {iso, today} from './market.mjs';
+const end=(process.env.END_DATE||'').trim()||today(); // blank = today (Taipei time)
 const offset=Number(process.env.BATCH_OFFSET||0);
 const dry=process.env.DRY_RUN!=='false';
 if(iso(end)!==end||!Number.isInteger(offset)||offset<0||offset>=90||offset%10)throw Error('Invalid end date or batch offset');

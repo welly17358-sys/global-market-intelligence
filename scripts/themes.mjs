@@ -1,5 +1,5 @@
 import {industryName} from './industry.mjs';
-import {themes, direction, articleText} from './events.mjs';
+import {themes, direction, articleText, aliases} from './events.mjs';
 const base=process.env.SUPABASE_URL?.replace(/\/$/,'');
 const key=process.env.SUPABASE_SERVICE_ROLE_KEY;
 const headers={apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'};
@@ -17,7 +17,7 @@ export function build(articles,companies,stocks,now,old={},marketDate=null){
  const groups=new Map();for(const c of companies){const n=industryName(c.industry_code);if(n){if(!groups.has(n))groups.set(n,[]);groups.get(n).push(c.ticker);}}
  for(const [n,tickers] of groups)defs.push({name:'產業：'+n,re:new RegExp(n),tickers,industry:true});
  // Reverse discovery: direct company mention plus topic in title is a candidate only.
- for(const d of defs.filter(x=>!x.industry)){const known=new Set(d.tickers);for(const a of news){if(now-Date.parse(a.published_at)>7*86400000||!d.re.test(a.title))continue;for(const c of companies){const name=norm(c.name.replace(/股份有限公司$|有限公司$/,''));if(name.length>=3&&norm(a.title).includes(name))known.add(c.ticker);}}d.candidates=[...known].filter(t=>!d.tickers.includes(t));}
+ for(const d of defs.filter(x=>!x.industry)){const known=new Set(d.tickers);for(const a of news){if(now-Date.parse(a.published_at)>7*86400000||!d.re.test(a.title))continue;for(const c of companies){const b=c.name.replace(/股份有限公司$|有限公司$/,'');const vs=[b,...(aliases[c.ticker]||'').split('|')];if(/國際$/.test(b)&&b.length-2>=3)vs.push(b.slice(0,-2));if(vs.some(v=>{const n=norm(v);return n.length>=3&&norm(a.title).includes(n);}))known.add(c.ticker);}}d.candidates=[...known].filter(t=>!d.tickers.includes(t));}
 
  // Emerging candidates: repeated distinctive English technical terms, not arbitrary Chinese segmentation.
  const terms=new Map();for(const a of news){if(now-Date.parse(a.published_at)>7*86400000)continue;for(const term of new Set(a.title.match(/\b[A-Z][A-Z0-9-]{2,15}\b/g)||[])){if(/^(CEO|CFO|USD|NTD|EPS|ETF|GDP|CPI|AMD|TSMC|AI|PCB|DRAM|NAND|HBM|ADAS|LEO|CCL|RSS|API|GPU|CPU|USB|IPO|MOPS|TWSE|TPEx)$/.test(term))continue;terms.set(term,(terms.get(term)||0)+1);}}

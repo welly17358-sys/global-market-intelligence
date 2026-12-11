@@ -55,6 +55,7 @@ async function show(tab){active=tab;document.querySelectorAll('[data-tab]').forE
  else if(tab==='themes')await themeView();
  else if(tab==='rank')await rankView();
  else if(tab==='inst')await instView();
+ else if(tab==='div')await divView();
  else if(tab==='tracking')await trackingView();
  else if(tab==='backtest')await backtestView();
  else if(tab==='mops'){
@@ -205,7 +206,7 @@ async function fetchInstData(){
 }
 
 async function instView(){
- content.innerHTML=`<h2>法人連買清單</h2><p class="subnote">以三大法人買賣超（股數）計算連續買超或賣超天數；缺日視為中斷，僅顯示資料庫已有日期。連買不代表會上漲，僅供研究，不構成投資建議。</p><div id="instMeta">讀取中…</div><div class="screenfilters"><label>連買依據<select id="instBasis"><option value="total_net">合計（外資＋投信＋自營）</option><option value="foreign_net">外資</option><option value="trust_net">投信</option><option value="dealer_net">自營商</option></select></label><label>買賣方向<select id="instDir"><option value="buy">連買超</option><option value="sell">連賣超</option></select></label><label>最少連買天數<select id="instMin"><option value="3">3 天以上</option><option value="5">5 天以上</option><option value="8">8 天以上</option></select></label><label>市場<select id="instMarket"><option value="all">全部</option><option>TWSE</option><option>TPEx</option></select></label><label>排序<select id="instSort"><option value="streak">連買天數</option><option value="sum5">近5日買賣超</option><option value="sum20">近20日買賣超</option></select></label></div><div id="instResults" class="tablewrap">讀取中…</div><p><button id="instPrev">上一頁</button> <button id="instNext">下一頁</button> <span id="instPage"></span></p>`;
+ content.innerHTML=`<h2>法人連買清單</h2><p class="subnote">以三大法人買賣超（股數）計算連續買超或賣超天數；缺日視為中斷，僅顯示資料庫已有日期。連買不代表會上漲，僅供研究，不構成投資建議。</p><div id="instMeta">讀取中…</div><div class="screenfilters"><label>連買依據<select id="instBasis"><option value="total_net">合計（外資＋投信＋自營）</option><option value="foreign_net">外資</option><option value="trust_net">投信</option><option value="dealer_net">自營商</option></select></label><label>買賣方向<select id="instDir"><option value="buy">連買超</option><option value="sell">連賣超</option></select></label><label><span id="instMinLabel">最少連買天數</span><select id="instMin"><option value="3">3 天以上</option><option value="5">5 天以上</option><option value="8">8 天以上</option></select></label><label>市場<select id="instMarket"><option value="all">全部</option><option>TWSE</option><option>TPEx</option></select></label><label>排序<select id="instSort"><option value="streak" id="instSortStreak">連買天數</option><option value="sum5">近5日買賣超</option><option value="sum20">近20日買賣超</option></select></label></div><div id="instResults" class="tablewrap">讀取中…</div><p><button id="instPrev">上一頁</button> <button id="instNext">下一頁</button> <span id="instPage"></span></p>`;
  const meta=document.getElementById('instMeta'),target=document.getElementById('instResults'),prev=document.getElementById('instPrev'),next=document.getElementById('instNext'),pageEl=document.getElementById('instPage');
  try{
   const [inst,screen]=await Promise.all([fetchInstData(),(async()=>{let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_screen_snapshot').select('ticker,name,market,close,return5,volume_ratio,score').order('ticker').range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;})()]);
@@ -216,13 +217,16 @@ async function instView(){
   let page=0,list=[];
   function draw(){
    const basis=document.getElementById('instBasis').value,dir=document.getElementById('instDir').value==='sell'?-1:1,minStreak=Number(document.getElementById('instMin').value),market=document.getElementById('instMarket').value,sort=document.getElementById('instSort').value;
+   const dirLabel=dir>0?'連買':'連賣';
+   document.getElementById('instMinLabel').textContent='最少'+dirLabel+'天數';
+   document.getElementById('instSortStreak').textContent=dirLabel+'天數';
    list=computeInstList(inst.rows,inst.dates,basis,dir,minStreak);
    if(market!=='all')list=list.filter(x=>(screenMap.get(x.ticker)?.market||'')===market);
    if(sort==='sum5')list.sort((a,b)=>Math.abs(b.sum5)-Math.abs(a.sum5)||b.streak-a.streak);
    if(sort==='sum20')list.sort((a,b)=>Math.abs(b.sum20)-Math.abs(a.sum20)||b.streak-a.streak);
    meta.textContent=`法人資料最新日 ${inst.latest}｜共 ${inst.dates.length} 個交易日（${inst.dates[0]} ～ ${inst.dates.at(-1)}）｜${basisName[basis]}${dir>0?'連買':'連賣'} ≥ ${minStreak} 天：${list.length} 檔`;
    const subset=list.slice(page*20,page*20+20);
-   target.innerHTML=subset.length?`<table><thead><tr>${['代號','名稱','連買天數','近5日'+basisName[basis],'近20日'+basisName[basis],'近5日外資','近5日投信','近5日自營','近5日合計','收盤','5日%','技術分'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${subset.map(x=>{const s=screenMap.get(x.ticker);return `<tr><td>${esc(x.ticker)}</td><td>${s?`<button class="stocklink" data-ticker="${esc(x.ticker)}">${esc(shortName(s.name))}</button>`:esc(x.ticker)}</td><td><strong>${x.streak}</strong></td><td class="${tone(x.sum5)}">${fmt(x.sum5)}</td><td class="${tone(x.sum20)}">${fmt(x.sum20)}</td><td class="${tone(x.f5)}">${fmt(x.f5)}</td><td class="${tone(x.t5)}">${fmt(x.t5)}</td><td class="${tone(x.d5)}">${fmt(x.d5)}</td><td class="${tone(x.tot5)}">${fmt(x.tot5)}</td><td>${fmt(s?.close)}</td><td class="${tone(s?.return5)}">${fmt(s?.return5)}</td><td>${fmt(s?.score)}</td></tr>`}).join('')}</tbody></table>`:'符合條件的股票為 0 檔，可降低最少天數或換個依據再試。';
+   target.innerHTML=subset.length?`<table><thead><tr>${['代號','名稱',dirLabel+'天數','近5日'+basisName[basis],'近20日'+basisName[basis],'近5日外資','近5日投信','近5日自營','近5日合計','收盤','5日%','技術分'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${subset.map(x=>{const s=screenMap.get(x.ticker);return `<tr><td>${esc(x.ticker)}</td><td>${s?`<button class="stocklink" data-ticker="${esc(x.ticker)}">${esc(shortName(s.name))}</button>`:esc(x.ticker)}</td><td><strong>${x.streak}</strong></td><td class="${tone(x.sum5)}">${fmt(x.sum5)}</td><td class="${tone(x.sum20)}">${fmt(x.sum20)}</td><td class="${tone(x.f5)}">${fmt(x.f5)}</td><td class="${tone(x.t5)}">${fmt(x.t5)}</td><td class="${tone(x.d5)}">${fmt(x.d5)}</td><td class="${tone(x.tot5)}">${fmt(x.tot5)}</td><td>${fmt(s?.close)}</td><td class="${tone(s?.return5)}">${fmt(s?.return5)}</td><td>${fmt(s?.score)}</td></tr>`}).join('')}</tbody></table>`:'符合條件的股票為 0 檔，可降低最少天數或換個依據再試。';
    target.querySelectorAll('.stocklink').forEach(b=>b.onclick=()=>{const s=screenMap.get(b.dataset.ticker);if(s)openStock({...s,market_date:s.trade_date});});
    prev.disabled=page===0;next.disabled=(page+1)*20>=list.length;pageEl.textContent=list.length?`第 ${page+1} 頁｜共 ${list.length} 檔`:'';
   }
@@ -231,4 +235,56 @@ async function instView(){
   next.onclick=()=>{if((page+1)*20<list.length){page++;draw();}};
   draw();
  }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='法人連買讀取失敗：'+e.message;}}
+}
+
+function computeDivList(allRows,dates,screenMap,basis,period,minMove,type){
+ const byTicker=new Map();
+ for(const r of allRows){if(!byTicker.has(r.ticker))byTicker.set(r.ticker,new Map());byTicker.get(r.ticker).set(r.trade_date,r);}
+ const out=[];
+ const retKey='return'+period;
+ for(const [ticker,m] of byTicker){
+  const s=screenMap.get(ticker);
+  const ret=s?Number(s[retKey]):null;
+  if(ret==null||!isFinite(ret))continue;
+  const sumN=k=>dates.slice(0,period).reduce((a,dt)=>a+(Number(m.get(dt)?.[k])||0),0);
+  const flow=sumN(basis);
+  let kind=null;
+  if(ret>=minMove&&flow<0)kind='up_sell';
+  else if(ret<=-minMove&&flow>0)kind='down_buy';
+  if(!kind)continue;
+  if(type!=='all'&&kind!==type)continue;
+  const dir=flow>0?1:-1;let streak=0;
+  for(const dt of dates){const v=Number(m.get(dt)?.[basis])||0;if(dir>0?v>0:v<0)streak++;else break;}
+  out.push({ticker,ret,flow,kind,streak,fN:sumN('foreign_net'),tN:sumN('trust_net'),dN:sumN('dealer_net'),totN:sumN('total_net')});
+ }
+ out.sort((a,b)=>Math.abs(b.ret)-Math.abs(a.ret)||a.ticker.localeCompare(b.ticker));
+ return out;
+}
+
+async function divView(){
+ content.innerHTML=`<h2>法人與股價背離</h2><p class="subnote">以同期間股價漲跌幅對比三大法人買賣超（股數），方向相反才列出。背離不代表反轉，僅供研究，不構成投資建議。</p><div id="divMeta">讀取中…</div><div class="screenfilters"><label>背離類型<select id="divType"><option value="all">全部</option><option value="up_sell">股價漲、法人賣</option><option value="down_buy">股價跌、法人買</option></select></label><label>法人依據<select id="divBasis"><option value="total_net">合計（外資＋投信＋自營）</option><option value="foreign_net">外資</option><option value="trust_net">投信</option><option value="dealer_net">自營商</option></select></label><label>期間<select id="divPeriod"><option value="5">近5日</option><option value="20">近20日</option></select></label><label>最小漲跌幅<select id="divMove"><option value="3">3% 以上</option><option value="5" selected>5% 以上</option><option value="10">10% 以上</option></select></label><label>市場<select id="divMarket"><option value="all">全部</option><option>TWSE</option><option>TPEx</option></select></label><label>排序<select id="divSort"><option value="move">漲跌幅</option><option value="flow">法人買賣超</option></select></label></div><div id="divResults" class="tablewrap">讀取中…</div><p><button id="divPrev">上一頁</button> <button id="divNext">下一頁</button> <span id="divPage"></span></p>`;
+ const meta=document.getElementById('divMeta'),target=document.getElementById('divResults'),prev=document.getElementById('divPrev'),next=document.getElementById('divNext'),pageEl=document.getElementById('divPage');
+ try{
+  const [inst,screen]=await Promise.all([fetchInstData(),(async()=>{let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_screen_snapshot').select('ticker,name,market,close,return5,return20,score').order('ticker').range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;})()]);
+  if(!target.isConnected)return;
+  if(!inst.rows.length){meta.textContent='尚無法人資料。';target.innerHTML='尚無法人資料，請先執行 Institutional history backfill (manual only) 或 Institutional data import (manual only) 補齊法人買賣資料。';prev.disabled=next.disabled=true;return;}
+  const screenMap=new Map(screen.map(x=>[x.ticker,x]));
+  const basisName={total_net:'合計',foreign_net:'外資',trust_net:'投信',dealer_net:'自營商'};
+  let page=0,list=[];
+  function draw(){
+   const type=document.getElementById('divType').value,basis=document.getElementById('divBasis').value,period=Number(document.getElementById('divPeriod').value),minMove=Number(document.getElementById('divMove').value),market=document.getElementById('divMarket').value,sort=document.getElementById('divSort').value;
+   list=computeDivList(inst.rows,inst.dates,screenMap,basis,period,minMove,type);
+   if(market!=='all')list=list.filter(x=>(screenMap.get(x.ticker)?.market||'')===market);
+   if(sort==='flow')list.sort((a,b)=>Math.abs(b.flow)-Math.abs(a.flow)||Math.abs(b.ret)-Math.abs(a.ret));
+   meta.textContent=`法人資料最新日 ${inst.latest}｜共 ${inst.dates.length} 個交易日（${inst.dates[0]} ～ ${inst.dates.at(-1)}）｜期間 ${period} 日｜漲跌幅 ≥ ${minMove}%｜符合 ${list.length} 檔`;
+   const subset=list.slice(page*20,page*20+20);
+   target.innerHTML=subset.length?`<table><thead><tr>${['代號','名稱','背離類型',period+'日漲幅%','近'+period+'日'+basisName[basis],'近'+period+'日外資','近'+period+'日投信','近'+period+'日自營','近'+period+'日合計','連續天數','收盤','技術分'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${subset.map(x=>{const s=screenMap.get(x.ticker);const flowDir=x.flow>0?'連買':'連賣';return `<tr><td>${esc(x.ticker)}</td><td>${s?`<button class="stocklink" data-ticker="${esc(x.ticker)}">${esc(shortName(s.name))}</button>`:esc(x.ticker)}</td><td>${x.kind==='up_sell'?'股價漲、法人賣':'股價跌、法人買'}</td><td class="${tone(x.ret)}">${fmt(x.ret)}</td><td class="${tone(x.flow)}">${fmt(x.flow)}</td><td class="${tone(x.fN)}">${fmt(x.fN)}</td><td class="${tone(x.tN)}">${fmt(x.tN)}</td><td class="${tone(x.dN)}">${fmt(x.dN)}</td><td class="${tone(x.totN)}">${fmt(x.totN)}</td><td class="${tone(x.flow)}">${flowDir} ${x.streak} 天</td><td>${fmt(s?.close)}</td><td>${fmt(s?.score)}</td></tr>`}).join('')}</tbody></table>`:'符合條件的股票為 0 檔，可放寬漲跌幅門檻或換個期間再試。';
+   target.querySelectorAll('.stocklink').forEach(b=>b.onclick=()=>{const s=screenMap.get(b.dataset.ticker);if(s)openStock({...s,market_date:s.trade_date});});
+   prev.disabled=page===0;next.disabled=(page+1)*20>=list.length;pageEl.textContent=list.length?`第 ${page+1} 頁｜共 ${list.length} 檔`:'';
+  }
+  for(const id of ['divType','divBasis','divPeriod','divMove','divMarket','divSort'])document.getElementById(id).onchange=()=>{page=0;draw();};
+  prev.onclick=()=>{if(page>0){page--;draw();}};
+  next.onclick=()=>{if((page+1)*20<list.length){page++;draw();}};
+  draw();
+ }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='法人背離讀取失敗：'+e.message;}}
 }

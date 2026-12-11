@@ -14,7 +14,12 @@ export async function run(deps=marketApi, env=process.env) {
       const records=await deps.api(`market_coverage?select=trade_date,status,checked_at&market=eq.${market}&trade_date=gte.${dates.at(-1)}&trade_date=lte.${dates[0]}&limit=300`);
       const seen=new Map(records.map(x=>[x.trade_date,x]));
       const pending=dates.filter(d=>!seen.has(d));
-      const retry=dates.filter(d=>seen.has(d)&&seen.get(d).status!=='success').sort((a,b)=>String(seen.get(a).checked_at).localeCompare(String(seen.get(b).checked_at)));
+      // Fix 2026-12-11: retry newest first (was: oldest checked_at first).
+      // Almost every day is 'partial' (1-3 suspended tickers missing), so
+      // unresolved was 86 days and 2026-12-09 / 2026-12-04 were at the end
+      // of the queue. Recent gaps break the 60-day screener score; old
+      // partial days do not, so newest first reaches Dec first.
+      const retry=dates.filter(d=>seen.has(d)&&seen.get(d).status!=='success').sort((a,b)=>b.localeCompare(a));
       const targets=(mode==='advance'?pending:retry).slice(0,batch);
       console.log(`${market}: mode=${mode}; unattempted=${pending.length}; unresolved=${retry.length}; targets=${targets.join(',')||'none'}`);
       let saved=0,partial=0,noData=0,failed=0;

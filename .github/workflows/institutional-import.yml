@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       dates:
-        description: One to three verified trading dates (comma separated)
-        default: '2026-12-03'
-        required: true
+        description: One to three verified trading dates (comma separated), blank = today (Taipei time)
+        default: ''
+        required: false
       dry_run:
         description: Validate only, no database writes
         type: boolean

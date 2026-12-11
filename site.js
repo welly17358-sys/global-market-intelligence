@@ -54,6 +54,7 @@ async function show(tab){active=tab;document.querySelectorAll('[data-tab]').forE
  else if(tab==='events')await eventView();
  else if(tab==='themes')await themeView();
  else if(tab==='rank')await rankView();
+ else if(tab==='inst')await instView();
  else if(tab==='tracking')await trackingView();
  else if(tab==='backtest')await backtestView();
  else if(tab==='mops'){
@@ -156,3 +157,78 @@ async function trackingView(){
 
 function historyChart(rows,key,label){const a=[...rows].reverse();if(!a.some(r=>Number.isFinite(r.payload[key])))return `<h3>${esc(label)}</h3><p>尚無資料</p>`;const values=a.map(r=>r.payload[key]).filter(Number.isFinite),lo=Math.min(0,...values),hi=Math.max(0,...values),range=hi-lo||1,w=Math.max(480,a.length*48),h=190,base=15+140*hi/range;return `<h3>${esc(label)}</h3><div class="tablewrap"><svg role="img" aria-label="${esc(label)}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><line x1="0" x2="${w}" y1="${base}" y2="${base}" stroke="#aab7c4"/>${a.map((r,i)=>{const v=r.payload[key],x=(i+.5)*w/a.length,y=Number.isFinite(v)?15+140*(hi-v)/range:base;return `${Number.isFinite(v)?`<rect x="${x-10}" y="${Math.min(y,base)}" width="20" height="${Math.abs(y-base)}" fill="${v<0?'#47846c':'#24577d'}"><title>${esc(r.period)}: ${fmt(v)}</title></rect>`:''}<text x="${x}" y="${Math.max(10,Math.min(155,y-3))}" font-size="10" text-anchor="middle" fill="currentColor">${fmt(v)}</text><text x="${x}" y="180" font-size="10" text-anchor="middle" fill="currentColor">${esc(r.period.slice(2))}</text>`}).join('')}</svg></div>`;}
 
+function guessTradingDates(d0,n){
+ const fmtDay=dt=>`${dt.getUTCFullYear()}-${String(dt.getUTCMonth()+1).padStart(2,'0')}-${String(dt.getUTCDate()).padStart(2,'0')}`;
+ const out=[d0];const d=new Date(d0+'T00:00:00Z');
+ while(out.length<n){d.setUTCDate(d.getUTCDate()-1);const w=d.getUTCDay();if(w===0||w===6)continue;out.push(fmtDay(d));}
+ return out;
+}
+
+function computeInstList(allRows,dates,basis,dir,minStreak){
+ const byTicker=new Map();
+ for(const r of allRows){if(!byTicker.has(r.ticker))byTicker.set(r.ticker,new Map());byTicker.get(r.ticker).set(r.trade_date,r);}
+ const out=[];
+ for(const [ticker,m] of byTicker){
+  let streak=0;
+  for(const dt of dates){const row=m.get(dt);const v=row?Number(row[basis])||0:0;if(dir>0?v>0:v<0)streak++;else break;}
+  if(streak<minStreak)continue;
+  const s=(k,n)=>dates.slice(0,n).reduce((a,dt)=>a+(Number(m.get(dt)?.[k])||0),0);
+  out.push({ticker,streak,sum5:s(basis,5),sum20:s(basis,20),f5:s('foreign_net',5),t5:s('trust_net',5),d5:s('dealer_net',5),tot5:s('total_net',5)});
+ }
+ out.sort((a,b)=>b.streak-a.streak||Math.abs(b.sum5)-Math.abs(a.sum5)||a.ticker.localeCompare(b.ticker));
+ return out;
+}
+
+async function fetchInstData(){
+ const latest=await db.from('gmi_institutional_daily').select('trade_date').order('trade_date',{ascending:false}).limit(1);
+ if(latest.error)throw latest.error;
+ const d0=latest.data?.[0]?.trade_date;
+ if(!d0)return {dates:[],rows:[],latest:null};
+ const guesses=guessTradingDates(d0,20);
+ async function fetchDay(date){let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_institutional_daily').select('ticker,trade_date,foreign_net,trust_net,dealer_net,total_net').eq('trade_date',date).range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;}
+ const first=await Promise.all(guesses.slice(0,5).map(fetchDay));
+ let rows=first.flat();
+ const bases=['foreign_net','trust_net','dealer_net','total_net'];
+ const byTicker=new Map();
+ for(const r of rows){if(!byTicker.has(r.ticker))byTicker.set(r.ticker,new Map());byTicker.get(r.ticker).set(r.trade_date,r);}
+ const actualFirst=[...new Set(rows.map(r=>r.trade_date))].sort().reverse();
+ const alive=[];
+ for(const [ticker,m] of byTicker){if(bases.some(b=>actualFirst.slice(0,3).every(dt=>{const v=m.get(dt);return v&&Number(v[b])>0;})))alive.push(ticker);}
+ const tailDates=guesses.slice(5);
+ if(alive.length&&tailDates.length){
+  const chunks=[];for(let i=0;i<alive.length;i+=250)chunks.push(alive.slice(i,i+250));
+  const tail=await Promise.all(chunks.map(async c=>{let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_institutional_daily').select('ticker,trade_date,foreign_net,trust_net,dealer_net,total_net').in('ticker',c).in('trade_date',tailDates).range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;}));
+  rows=rows.concat(tail.flat());
+ }
+ const dates=[...new Set(rows.map(r=>r.trade_date))].sort().reverse();
+ return {dates,rows,latest:d0};
+}
+
+async function instView(){
+ content.innerHTML=`<h2>法人連買清單</h2><p class="subnote">以三大法人買賣超（股數）計算連續買超或賣超天數；缺日視為中斷，僅顯示資料庫已有日期。連買不代表會上漲，僅供研究，不構成投資建議。</p><div id="instMeta">讀取中…</div><div class="screenfilters"><label>連買依據<select id="instBasis"><option value="total_net">合計（外資＋投信＋自營）</option><option value="foreign_net">外資</option><option value="trust_net">投信</option><option value="dealer_net">自營商</option></select></label><label>買賣方向<select id="instDir"><option value="buy">連買超</option><option value="sell">連賣超</option></select></label><label>最少連買天數<select id="instMin"><option value="3">3 天以上</option><option value="5">5 天以上</option><option value="8">8 天以上</option></select></label><label>市場<select id="instMarket"><option value="all">全部</option><option>TWSE</option><option>TPEx</option></select></label><label>排序<select id="instSort"><option value="streak">連買天數</option><option value="sum5">近5日買賣超</option><option value="sum20">近20日買賣超</option></select></label></div><div id="instResults" class="tablewrap">讀取中…</div><p><button id="instPrev">上一頁</button> <button id="instNext">下一頁</button> <span id="instPage"></span></p>`;
+ const meta=document.getElementById('instMeta'),target=document.getElementById('instResults'),prev=document.getElementById('instPrev'),next=document.getElementById('instNext'),pageEl=document.getElementById('instPage');
+ try{
+  const [inst,screen]=await Promise.all([fetchInstData(),(async()=>{let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_screen_snapshot').select('ticker,name,market,close,return5,volume_ratio,score').order('ticker').range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;})()]);
+  if(!target.isConnected)return;
+  if(!inst.rows.length){meta.textContent='尚無法人資料。';target.innerHTML='尚無法人資料，請先執行 Institutional history backfill (manual only) 或 Institutional data import (manual only) 補齊法人買賣資料。';prev.disabled=next.disabled=true;return;}
+  const screenMap=new Map(screen.map(x=>[x.ticker,x]));
+  const basisName={total_net:'合計',foreign_net:'外資',trust_net:'投信',dealer_net:'自營商'};
+  let page=0,list=[];
+  function draw(){
+   const basis=document.getElementById('instBasis').value,dir=document.getElementById('instDir').value==='sell'?-1:1,minStreak=Number(document.getElementById('instMin').value),market=document.getElementById('instMarket').value,sort=document.getElementById('instSort').value;
+   list=computeInstList(inst.rows,inst.dates,basis,dir,minStreak);
+   if(market!=='all')list=list.filter(x=>(screenMap.get(x.ticker)?.market||'')===market);
+   if(sort==='sum5')list.sort((a,b)=>Math.abs(b.sum5)-Math.abs(a.sum5)||b.streak-a.streak);
+   if(sort==='sum20')list.sort((a,b)=>Math.abs(b.sum20)-Math.abs(a.sum20)||b.streak-a.streak);
+   meta.textContent=`法人資料最新日 ${inst.latest}｜共 ${inst.dates.length} 個交易日（${inst.dates[0]} ～ ${inst.dates.at(-1)}）｜${basisName[basis]}${dir>0?'連買':'連賣'} ≥ ${minStreak} 天：${list.length} 檔`;
+   const subset=list.slice(page*20,page*20+20);
+   target.innerHTML=subset.length?`<table><thead><tr>${['代號','名稱','連買天數','近5日'+basisName[basis],'近20日'+basisName[basis],'近5日外資','近5日投信','近5日自營','近5日合計','收盤','5日%','技術分'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${subset.map(x=>{const s=screenMap.get(x.ticker);return `<tr><td>${esc(x.ticker)}</td><td>${s?`<button class="stocklink" data-ticker="${esc(x.ticker)}">${esc(shortName(s.name))}</button>`:esc(x.ticker)}</td><td><strong>${x.streak}</strong></td><td class="${tone(x.sum5)}">${fmt(x.sum5)}</td><td class="${tone(x.sum20)}">${fmt(x.sum20)}</td><td class="${tone(x.f5)}">${fmt(x.f5)}</td><td class="${tone(x.t5)}">${fmt(x.t5)}</td><td class="${tone(x.d5)}">${fmt(x.d5)}</td><td class="${tone(x.tot5)}">${fmt(x.tot5)}</td><td>${fmt(s?.close)}</td><td class="${tone(s?.return5)}">${fmt(s?.return5)}</td><td>${fmt(s?.score)}</td></tr>`}).join('')}</tbody></table>`:'符合條件的股票為 0 檔，可降低最少天數或換個依據再試。';
+   target.querySelectorAll('.stocklink').forEach(b=>b.onclick=()=>{const s=screenMap.get(b.dataset.ticker);if(s)openStock({...s,market_date:s.trade_date});});
+   prev.disabled=page===0;next.disabled=(page+1)*20>=list.length;pageEl.textContent=list.length?`第 ${page+1} 頁｜共 ${list.length} 檔`:'';
+  }
+  for(const id of ['instBasis','instDir','instMin','instMarket','instSort'])document.getElementById(id).onchange=()=>{page=0;draw();};
+  prev.onclick=()=>{if(page>0){page--;draw();}};
+  next.onclick=()=>{if((page+1)*20<list.length){page++;draw();}};
+  draw();
+ }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='法人連買讀取失敗：'+e.message;}}
+}

@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       end_date:
-        description: Fixed anchor date (keep unchanged for all batches)
-        default: '2026-12-03'
-        required: true
+        description: Anchor date, blank = today (Taipei time)
+        default: ''
+        required: false
       batch_offset:
         description: '0, 10, 20, 30, 40, 50, 60, 70, 80'
         default: '0'

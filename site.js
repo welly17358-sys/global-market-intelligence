@@ -79,6 +79,7 @@ async function show(tab){active=tab;document.querySelectorAll('[data-tab]').forE
  else if(tab==='inst')await instView();
  else if(tab==='div')await divView();
  else if(tab==='rev')await revView();
+ else if(tab==='sent')await sentView();
  else if(tab==='tracking')await trackingView();
  else if(tab==='backtest')await backtestView();
  else if(tab==='mops'){
@@ -403,4 +404,104 @@ async function revView(){
   next.onclick=()=>{if((page+1)*20<list.length){page++;draw();}};
   draw();
  }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='營收動能讀取失敗：'+e.message;}}
+}
+
+// V2.11.0 大盤情緒儀表板：漲跌家數、站上 MA20、技術分分布與法人估算金額，只顯示不改評分
+function computeSentiment(snapRows,instRows){
+ const snap=snapRows||[];
+ const total=snap.length;
+ let up=0,down=0,flat=0,aboveMa20=0,hasMa20=0;
+ const scores=[];
+ const closeMap=new Map();
+ for(const r of snap){
+  const ret=numOrNull(r?.return1);
+  if(ret!=null&&ret>0)up++;else if(ret!=null&&ret<0)down++;else flat++;
+  const close=numOrNull(r?.close),ma20=numOrNull(r?.ma20);
+  if(close!=null&&ma20!=null){hasMa20++;if(close>ma20)aboveMa20++;}
+  const score=numOrNull(r?.score);
+  if(score!=null)scores.push(score);
+  const c=posNum(r?.close);
+  if(r?.ticker&&c!=null&&!closeMap.has(r.ticker))closeMap.set(r.ticker,c);
+ }
+ scores.sort((a,b)=>a-b);
+ const scoreMedian=scores.length?(scores.length%2?scores[Math.floor(scores.length/2)]:(scores[scores.length/2-1]+scores[scores.length/2])/2):null;
+ const pct=(n,d)=>d>0?100*n/d:null;
+ const inst=instRows||[];
+ const dates=[...new Set(inst.map(r=>r?.trade_date).filter(Boolean))].sort().reverse();
+ const dates5=dates.slice(0,5);
+ const latestInstDate=dates[0]||null;
+ function amount(rows){
+  const sums={foreign:0,trust:0,dealer:0,total:0};
+  const seen={foreign:false,trust:false,dealer:false,total:false};
+  let uncounted=0;
+  for(const r of rows){
+   const close=r?.ticker?closeMap.get(r.ticker):null;
+   if(close==null){uncounted++;continue;}
+   const f=numOrNull(r.foreign_net),t=numOrNull(r.trust_net),d=numOrNull(r.dealer_net);
+   let tot=numOrNull(r.total_net);
+   if(tot==null&&(f!=null||t!=null||d!=null))tot=(f||0)+(t||0)+(d||0);
+   if(f!=null){sums.foreign+=f*close;seen.foreign=true;}
+   if(t!=null){sums.trust+=t*close;seen.trust=true;}
+   if(d!=null){sums.dealer+=d*close;seen.dealer=true;}
+   if(tot!=null){sums.total+=tot*close;seen.total=true;}
+  }
+  const yi=k=>seen[k]?sums[k]/100000000:null;
+  return {foreign:yi('foreign'),trust:yi('trust'),dealer:yi('dealer'),total:yi('total'),uncounted};
+ }
+ const latestRows=latestInstDate?inst.filter(r=>r?.trade_date===latestInstDate):[];
+ const rows5=inst.filter(r=>dates5.includes(r?.trade_date));
+ return {
+  total,up,down,flat,
+  upPct:pct(up,total),downPct:pct(down,total),flatPct:pct(flat,total),
+  aboveMa20,hasMa20,aboveMa20Pct:pct(aboveMa20,hasMa20),
+  scoreCount:scores.length,scoreMedian,scoreGe70:scores.filter(x=>x>=70).length,
+  latestInstDate,dates5,
+  instLatest:amount(latestRows),
+  inst5:amount(rows5)
+ };
+}
+
+async function fetchSentData(){
+ const snapLatestQ=await db.from('gmi_screen_snapshot').select('trade_date').order('trade_date',{ascending:false}).limit(1);
+ if(snapLatestQ.error)throw snapLatestQ.error;
+ const snapDate=snapLatestQ.data?.[0]?.trade_date||null;
+ async function fetchSnap(){
+  if(!snapDate)return [];
+  let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_screen_snapshot').select('ticker,market,close,return1,ma20,score,trade_date').eq('trade_date',snapDate).order('ticker').range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;
+ }
+ async function fetchInst(){
+  const latestQ=await db.from('gmi_institutional_daily').select('trade_date').order('trade_date',{ascending:false}).limit(1);
+  if(latestQ.error)throw latestQ.error;
+  const d0=latestQ.data?.[0]?.trade_date;
+  if(!d0)return [];
+  async function fetchDay(date){let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_institutional_daily').select('trade_date,ticker,foreign_net,trust_net,dealer_net,total_net').eq('trade_date',date).range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;}
+  const guesses=guessTradingDates(d0,10);
+  const all=(await Promise.all(guesses.map(fetchDay))).flat();
+  const actual=[...new Set(all.map(r=>r.trade_date))].sort().reverse().slice(0,5);
+  return all.filter(r=>actual.includes(r.trade_date));
+ }
+ const [snap,inst]=await Promise.all([fetchSnap(),fetchInst()]);
+ return {snapDate,snap,inst};
+}
+
+async function sentView(){
+ content.innerHTML=`<h2>大盤情緒儀表板</h2><p class="subnote">漲跌家數、站上 MA20 比例與技術分分布看市場整體強弱；法人金額為買賣超股數乘最新快照收盤價估算，非官方公布金額，近5日也用最新收盤價估算。法人資料公布較晚，法人日期可能落後股價日期，請分開看。情緒指標僅供研究，不構成投資建議。</p><div id="sentMeta">讀取中…</div><div id="sentBody">讀取中…</div>`;
+ const meta=document.getElementById('sentMeta'),target=document.getElementById('sentBody');
+ try{
+  const data=await fetchSentData();
+  if(!target.isConnected)return;
+  if(!data.snap.length){meta.textContent='尚無快照資料。';target.textContent='尚無快照資料，請先執行 Market data sync。';return;}
+  const s=computeSentiment(data.snap,data.inst);
+  const instRange=s.dates5.length?`${s.dates5[s.dates5.length-1]} ～ ${s.dates5[0]}`:'尚無法人資料';
+  meta.textContent=`股價日期 ${data.snapDate||'—'}｜快照 ${fmt(s.total)} 檔｜法人最新日 ${s.latestInstDate||'—'}｜法人近${s.dates5.length}日 ${instRange}`;
+  const amt=v=>v==null?'—':fmt(v)+' 億元';
+  const pctText=v=>v==null?'—':fmt(v)+'%';
+  const bar=`<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:#e5eaf0;margin:8px 0" role="img" aria-label="上漲 ${s.up} 檔、下跌 ${s.down} 檔、平盤或缺值 ${s.flat} 檔"><div style="width:${s.upPct||0}%;background:${K_UP}"></div><div style="width:${s.flatPct||0}%;background:#aab7c4"></div><div style="width:${s.downPct||0}%;background:${K_DOWN}"></div></div>`;
+  const instCards=(title,a)=>`<h3>${title}</h3><div class="detailstats"><div>外資<br><strong class="${tone(a.foreign)}">${amt(a.foreign)}</strong></div><div>投信<br><strong class="${tone(a.trust)}">${amt(a.trust)}</strong></div><div>自營商<br><strong class="${tone(a.dealer)}">${amt(a.dealer)}</strong></div><div>合計<br><strong class="${tone(a.total)}">${amt(a.total)}</strong></div></div>${a.uncounted?`<p class="muted">有 ${fmt(a.uncounted)} 筆法人紀錄不在最新快照，未計入金額估算。</p>`:''}`;
+  target.innerHTML=
+   `<h3>漲跌家數（股價日期 ${esc(data.snapDate||'—')}）</h3>${bar}<div class="detailstats"><div>上漲<br><strong class="pos">${fmt(s.up)} 檔（${pctText(s.upPct)}）</strong></div><div>下跌<br><strong class="neg">${fmt(s.down)} 檔（${pctText(s.downPct)}）</strong></div><div>平盤或缺值<br><strong class="flat">${fmt(s.flat)} 檔（${pctText(s.flatPct)}）</strong></div></div>`+
+   `<h3>市場強弱</h3><div class="detailstats"><div>站上 MA20<br><strong>${fmt(s.aboveMa20)} / ${fmt(s.hasMa20)} 檔（${pctText(s.aboveMa20Pct)}）</strong></div><div>技術分中位數<br><strong>${fmt(s.scoreMedian)}</strong></div><div>技術分 70 分以上<br><strong>${fmt(s.scoreGe70)} 檔</strong></div><div>有技術分<br><strong>${fmt(s.scoreCount)} 檔</strong></div></div>`+
+   instCards(`法人買賣超估算金額（最新日 ${esc(s.latestInstDate||'—')}）`,s.instLatest)+
+   instCards(`法人近${s.dates5.length}日累計估算金額（${esc(instRange)}）`,s.inst5);
+ }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='大盤情緒讀取失敗：'+e.message;}}
 }

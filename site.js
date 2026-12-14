@@ -78,6 +78,7 @@ async function show(tab){active=tab;document.querySelectorAll('[data-tab]').forE
  else if(tab==='rank')await rankView();
  else if(tab==='inst')await instView();
  else if(tab==='div')await divView();
+ else if(tab==='amt')await amtView();
  else if(tab==='rev')await revView();
  else if(tab==='sent')await sentView();
  else if(tab==='tracking')await trackingView();
@@ -447,6 +448,85 @@ async function divView(){
   next.onclick=()=>{if((page+1)*20<list.length){page++;draw();}};
   draw();
  }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='法人背離讀取失敗：'+e.message;}}
+}
+
+// V2.13.0 法人買賣金額排行：股數乘最新收盤價估算金額（億元），只顯示不納入評分
+function computeAmtList(instRows,dates,snapMap,basis,period,dir){
+ const basisKey={total_net:'total',foreign_net:'foreign',trust_net:'trust',dealer_net:'dealer'}[basis]||'total';
+ const dateList=[...new Set((dates||[]).filter(Boolean))].sort().reverse().slice(0,Number(period)===1?1:5);
+ const inWindow=new Set(dateList);
+ const byTicker=new Map();
+ for(const r of instRows||[]){
+  if(!r?.ticker||!inWindow.has(r.trade_date))continue;
+  if(!byTicker.has(r.ticker))byTicker.set(r.ticker,new Map());
+  byTicker.get(r.ticker).set(r.trade_date,r);
+ }
+ const out=[];
+ for(const [ticker,byDate] of byTicker){
+  const close=posNum(snapMap?.get(ticker)?.close);
+  if(close==null)continue;
+  const sums={foreign:0,trust:0,dealer:0,total:0};
+  const seen={foreign:false,trust:false,dealer:false,total:false};
+  let days=0;
+  for(const day of dateList){
+   const r=byDate.get(day);
+   if(!r)continue;
+   const f=numOrNull(r.foreign_net),t=numOrNull(r.trust_net),d=numOrNull(r.dealer_net);
+   let tot=numOrNull(r.total_net);
+   if(tot==null&&(f!=null||t!=null||d!=null))tot=(f||0)+(t||0)+(d||0);
+   if(f==null&&t==null&&d==null&&tot==null)continue;
+   days++;
+   if(f!=null){sums.foreign+=f*close;seen.foreign=true;}
+   if(t!=null){sums.trust+=t*close;seen.trust=true;}
+   if(d!=null){sums.dealer+=d*close;seen.dealer=true;}
+   if(tot!=null){sums.total+=tot*close;seen.total=true;}
+  }
+  if(!days||!seen[basisKey])continue;
+  const yi=k=>seen[k]?sums[k]/100000000:null;
+  const item={ticker,amount:yi(basisKey),foreign:yi('foreign'),trust:yi('trust'),dealer:yi('dealer'),total:yi('total'),days};
+  if(dir==='buy'&&!(item.amount>0))continue;
+  if(dir==='sell'&&!(item.amount<0))continue;
+  out.push(item);
+ }
+ out.sort((a,b)=>(dir==='sell'?a.amount-b.amount:b.amount-a.amount)||a.ticker.localeCompare(b.ticker));
+ return out;
+}
+
+async function amtView(){
+ content.innerHTML=`<h2>法人買賣金額排行</h2><p class="subnote">法人買賣超股數乘最新收盤價估算金額（億元），非官方公布金額；近5日也用最新收盤價估算，缺日不計。金額只顯示、不納入潛力股評分，僅供研究，不構成投資建議。</p><div id="amtMeta">讀取中…</div><div class="screenfilters"><label>法人別<select id="amtBasis"><option value="total_net">合計（外資＋投信＋自營）</option><option value="foreign_net">外資</option><option value="trust_net">投信</option><option value="dealer_net">自營商</option></select></label><label>期間<select id="amtPeriod"><option value="1">今日</option><option value="5" selected>近5日</option></select></label><label>方向<select id="amtDir"><option value="buy">買超排行</option><option value="sell">賣超排行</option></select></label><label>市場<select id="amtMarket"><option value="all">全部</option><option>TWSE</option><option>TPEx</option></select></label></div><div id="amtResults" class="tablewrap">讀取中…</div><p><button id="amtPrev">上一頁</button> <button id="amtNext">下一頁</button> <span id="amtPage"></span></p>`;
+ const meta=document.getElementById('amtMeta'),target=document.getElementById('amtResults'),prev=document.getElementById('amtPrev'),next=document.getElementById('amtNext'),pageEl=document.getElementById('amtPage');
+ try{
+  const [instRows,screen,peData]=await Promise.all([fetchThemeInst(),(async()=>{let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_screen_snapshot').select('ticker,name,market,trade_date,close,return5,score,ma5,ma10,ma20,ma60,avg_volume5,avg_volume20').order('ticker').range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;})(),loadPePeerData()]);
+  if(!target.isConnected)return;
+  if(!instRows.length){meta.textContent='尚無法人資料。';target.innerHTML='尚無法人資料，請先執行 Institutional history backfill (manual only) 或 Institutional data import (manual only) 補齊法人買賣資料。';prev.disabled=next.disabled=true;return;}
+  const screenMap=new Map(screen.map(x=>[x.ticker,x]));
+  const dates=[...new Set(instRows.map(r=>r.trade_date).filter(Boolean))].sort().reverse();
+  const snapDate=screen.reduce((a,x)=>x.trade_date&&(!a||x.trade_date>a)?x.trade_date:a,null);
+  const basisName={total_net:'合計',foreign_net:'外資',trust_net:'投信',dealer_net:'自營商'};
+  let page=0,list=[];let drawSeq=0;
+  async function draw(){
+   const basis=document.getElementById('amtBasis').value,period=Number(document.getElementById('amtPeriod').value),dir=document.getElementById('amtDir').value,market=document.getElementById('amtMarket').value;
+   list=computeAmtList(instRows,dates,screenMap,basis,period,dir);
+   if(market!=='all')list=list.filter(x=>(screenMap.get(x.ticker)?.market||'')===market);
+   const periodLabel=period===1?'今日':'近'+Math.min(5,dates.length)+'日';
+   const range=dates.length?dates[Math.min(5,dates.length)-1]+' ～ '+dates[0]:'—';
+   const metaText=()=>`法人最新日 ${dates[0]||'—'}｜近${Math.min(5,dates.length)}日區間 ${range}｜行情日期 ${snapDate||'—'}｜${periodLabel}${basisName[basis]}${dir==='buy'?'買超':'賣超'}：${list.length} 檔｜估值 ${peData.valDate||'尚無估值資料'}`;
+   meta.textContent=metaText();
+   const mySeq=++drawSeq;
+   const subset=list.slice(page*20,page*20+20);
+   const missing=subset.map(x=>x.ticker).filter(t=>!peData.valuationMap.has(t));
+   if(missing.length){try{const extra=await fetchValuationFor(missing);for(const [k,v] of extra)peData.valuationMap.set(k,v);const vd=[...peData.valuationMap.values()].reduce((a,x)=>!a||x.period>a?x.period:a,null);if(vd)peData.valDate=vd;}catch(e){}}
+   if(mySeq!==drawSeq||!target.isConnected)return;
+   meta.textContent=metaText();
+   target.innerHTML=subset.length?`<table><thead><tr>${['排名','代號','名稱',periodLabel+basisName[basis]+'金額（億元）',periodLabel+'外資（億元）',periodLabel+'投信（億元）',periodLabel+'自營（億元）','收盤','5日%','技術分','本益比','同業中位數','本益比/中位數'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${subset.map((x,i)=>{const s=screenMap.get(x.ticker);const c=peCells(x.ticker,peData.valuationMap,peData.peerMap);return `<tr><td>${page*20+i+1}</td><td>${esc(x.ticker)}</td><td>${s?`<button class="stocklink" data-ticker="${esc(x.ticker)}">${esc(shortName(s.name))}</button>`:esc(x.ticker)}</td><td class="${tone(x.amount)}" title="計入 ${x.days} 天"><strong>${fmt(x.amount)}</strong></td><td class="${tone(x.foreign)}">${fmt(x.foreign)}</td><td class="${tone(x.trust)}">${fmt(x.trust)}</td><td class="${tone(x.dealer)}">${fmt(x.dealer)}</td><td>${fmt(s?.close)}</td><td class="${tone(s?.return5)}">${fmt(s?.return5)}</td><td>${fmt(s?.score)}</td><td>${fmt(c.pe)}</td><td>${fmt(c.med)}</td><td>${fmt(c.ratio)}</td></tr>`}).join('')}</tbody></table>`:'符合條件的股票為 0 檔，可換個法人別、期間或方向再試。';
+   target.querySelectorAll('.stocklink').forEach(b=>b.onclick=()=>{const s=screenMap.get(b.dataset.ticker);if(s)openStock({...s,market_date:s.trade_date});});
+   prev.disabled=page===0;next.disabled=(page+1)*20>=list.length;pageEl.textContent=list.length?`第 ${page+1} 頁｜共 ${list.length} 檔`:'';
+  }
+  for(const id of ['amtBasis','amtPeriod','amtDir','amtMarket'])document.getElementById(id).onchange=()=>{page=0;draw();};
+  prev.onclick=()=>{if(page>0){page--;draw();}};
+  next.onclick=()=>{if((page+1)*20<list.length){page++;draw();}};
+  draw();
+ }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='法人金額讀取失敗：'+e.message;}}
 }
 
 // V2.10.0 營收動能清單：月營收年增/月增/累計年增與年增加速，只顯示不改評分

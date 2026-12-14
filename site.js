@@ -78,6 +78,7 @@ async function show(tab){active=tab;document.querySelectorAll('[data-tab]').forE
  else if(tab==='rank')await rankView();
  else if(tab==='inst')await instView();
  else if(tab==='div')await divView();
+ else if(tab==='rev')await revView();
  else if(tab==='tracking')await trackingView();
  else if(tab==='backtest')await backtestView();
  else if(tab==='mops'){
@@ -319,4 +320,87 @@ async function divView(){
   next.onclick=()=>{if((page+1)*20<list.length){page++;draw();}};
   draw();
  }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='法人背離讀取失敗：'+e.message;}}
+}
+
+// V2.10.0 營收動能清單：月營收年增/月增/累計年增與年增加速，只顯示不改評分
+function computeRevList(latestRows,prevRows,screenMap,options){
+ const opts=options||{};
+ const sort=opts.sort||'yoy';
+ const minYoy=numOrNull(opts.minYoy);
+ const minRevenueYi=numOrNull(opts.minRevenueYi);
+ const market=opts.market||'all';
+ const prevYoyByTicker=new Map();
+ for(const r of prevRows||[]){if(r?.ticker&&!prevYoyByTicker.has(r.ticker))prevYoyByTicker.set(r.ticker,numOrNull(r.payload?.yoy));}
+ const out=[];const seen=new Set();
+ for(const r of latestRows||[]){
+  const ticker=r?.ticker;
+  if(!ticker||seen.has(ticker))continue;
+  seen.add(ticker);
+  const p=r.payload||{};
+  const revenue=numOrNull(p.revenue);
+  const revenueYi=revenue==null?null:revenue/100000;
+  const yoy=numOrNull(p.yoy),mom=numOrNull(p.mom),cumYoy=numOrNull(p.cumulative_yoy);
+  const prevYoy=prevYoyByTicker.has(ticker)?prevYoyByTicker.get(ticker):null;
+  const accel=(yoy==null||prevYoy==null)?null:yoy-prevYoy;
+  if(minYoy!=null&&(yoy==null||yoy<minYoy))continue;
+  if(minRevenueYi!=null&&(revenueYi==null||revenueYi<minRevenueYi))continue;
+  if(market!=='all'&&(screenMap?.get(ticker)?.market||'')!==market)continue;
+  out.push({ticker,revenueYi,yoy,mom,cumYoy,prevYoy,accel});
+ }
+ const key={yoy:'yoy',mom:'mom',cum:'cumYoy',accel:'accel'}[sort]||'yoy';
+ out.sort((a,b)=>{
+  const av=a[key],bv=b[key];
+  if(av==null&&bv==null)return a.ticker.localeCompare(b.ticker);
+  if(av==null)return 1;
+  if(bv==null)return -1;
+  return bv-av||a.ticker.localeCompare(b.ticker);
+ });
+ return out;
+}
+
+async function fetchRevData(){
+ const latestQ=await db.from('gmi_fundamentals').select('period').eq('kind','revenue').order('period',{ascending:false}).limit(1);
+ if(latestQ.error)throw latestQ.error;
+ const period=latestQ.data?.[0]?.period;
+ if(!period)return {period:null,prevPeriod:null,latest:[],prev:[]};
+ const prevQ=await db.from('gmi_fundamentals').select('period').eq('kind','revenue').lt('period',period).order('period',{ascending:false}).limit(1);
+ if(prevQ.error)throw prevQ.error;
+ const prevPeriod=prevQ.data?.[0]?.period||null;
+ async function fetchPeriod(p){let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_fundamentals').select('ticker,period,payload').eq('kind','revenue').eq('period',p).order('ticker').range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;}
+ const [latest,prev]=await Promise.all([fetchPeriod(period),prevPeriod?fetchPeriod(prevPeriod):Promise.resolve([])]);
+ return {period,prevPeriod,latest,prev};
+}
+
+async function revView(){
+ content.innerHTML=`<h2>營收動能清單</h2><p class="subnote">月營收年增率、月增率與累計年增率；加速 = 本月年增率減上月年增率（百分點），正值代表年增速度變快。低基期公司的年增率可能很高，請配合當月營收金額一起看。營收成長不代表股價會漲，僅供研究，不構成投資建議。</p><div id="revMeta">讀取中…</div><div class="screenfilters"><label>排序<select id="revSort"><option value="yoy">年增率</option><option value="mom">月增率</option><option value="cum">累計年增率</option><option value="accel">年增加速</option></select></label><label>最低年增率<select id="revMinYoy"><option value="">全部</option><option value="0">0% 以上</option><option value="10">10% 以上</option><option value="20">20% 以上</option><option value="50">50% 以上</option></select></label><label>最低當月營收<select id="revMinRev"><option value="">全部</option><option value="1">1 億元以上</option><option value="10">10 億元以上</option></select></label><label>市場<select id="revMarket"><option value="all">全部</option><option>TWSE</option><option>TPEx</option></select></label></div><div id="revResults" class="tablewrap">讀取中…</div><p><button id="revPrev">上一頁</button> <button id="revNext">下一頁</button> <span id="revPage"></span></p>`;
+ const meta=document.getElementById('revMeta'),target=document.getElementById('revResults'),prev=document.getElementById('revPrev'),next=document.getElementById('revNext'),pageEl=document.getElementById('revPage');
+ try{
+  const [rev,screen,peData]=await Promise.all([fetchRevData(),(async()=>{let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_screen_snapshot').select('ticker,name,market,trade_date,close,return5,score,ma5,ma10,ma20,ma60,avg_volume5,avg_volume20').order('ticker').range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;})(),loadPePeerData()]);
+  if(!target.isConnected)return;
+  if(!rev.latest.length){meta.textContent='尚無月營收資料。';target.innerHTML='尚無月營收資料，請先執行 Market data sync 同步基本面資料。';prev.disabled=next.disabled=true;return;}
+  const screenMap=new Map(screen.map(x=>[x.ticker,x]));
+  let page=0,list=[];let drawSeq=0;
+  async function draw(){
+   const sort=document.getElementById('revSort').value;
+   const minYoyRaw=document.getElementById('revMinYoy').value;
+   const minRevRaw=document.getElementById('revMinRev').value;
+   const market=document.getElementById('revMarket').value;
+   list=computeRevList(rev.latest,rev.prev,screenMap,{sort,minYoy:minYoyRaw===''?null:Number(minYoyRaw),minRevenueYi:minRevRaw===''?null:Number(minRevRaw),market});
+   const metaText=()=>`營收月份 ${rev.period}${rev.prevPeriod?'｜上月 '+rev.prevPeriod:''}｜符合 ${list.length} 檔｜估值 ${peData.valDate||'尚無估值資料'}`;
+   meta.textContent=metaText();
+   const mySeq=++drawSeq;
+   const subset=list.slice(page*20,page*20+20);
+   const missing=subset.map(x=>x.ticker).filter(t=>!peData.valuationMap.has(t));
+   if(missing.length){try{const extra=await fetchValuationFor(missing);for(const [k,v] of extra)peData.valuationMap.set(k,v);const vd=[...peData.valuationMap.values()].reduce((a,x)=>!a||x.period>a?x.period:a,null);if(vd)peData.valDate=vd;}catch(e){}}
+   if(mySeq!==drawSeq||!target.isConnected)return;
+   meta.textContent=metaText();
+   target.innerHTML=subset.length?`<table><thead><tr>${['代號','名稱','當月營收（億元）','年增%','月增%','累計年增%','上月年增%','加速（百分點）','收盤','5日%','技術分','本益比','同業中位數','本益比/中位數'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${subset.map(x=>{const s=screenMap.get(x.ticker);const c=peCells(x.ticker,peData.valuationMap,peData.peerMap);return `<tr><td>${esc(x.ticker)}</td><td>${s?`<button class="stocklink" data-ticker="${esc(x.ticker)}">${esc(shortName(s.name))}</button>`:esc(x.ticker)}</td><td>${fmt(x.revenueYi)}</td><td class="${tone(x.yoy)}">${fmt(x.yoy)}</td><td class="${tone(x.mom)}">${fmt(x.mom)}</td><td class="${tone(x.cumYoy)}">${fmt(x.cumYoy)}</td><td class="${tone(x.prevYoy)}">${fmt(x.prevYoy)}</td><td class="${tone(x.accel)}">${fmt(x.accel)}</td><td>${fmt(s?.close)}</td><td class="${tone(s?.return5)}">${fmt(s?.return5)}</td><td>${fmt(s?.score)}</td><td>${fmt(c.pe)}</td><td>${fmt(c.med)}</td><td>${fmt(c.ratio)}</td></tr>`}).join('')}</tbody></table>`:'符合條件的股票為 0 檔，可放寬年增率或營收門檻再試。';
+   target.querySelectorAll('.stocklink').forEach(b=>b.onclick=()=>{const s=screenMap.get(b.dataset.ticker);if(s)openStock({...s,market_date:s.trade_date});});
+   prev.disabled=page===0;next.disabled=(page+1)*20>=list.length;pageEl.textContent=list.length?`第 ${page+1} 頁｜共 ${list.length} 檔`:'';
+  }
+  for(const id of ['revSort','revMinYoy','revMinRev','revMarket'])document.getElementById(id).onchange=()=>{page=0;draw();};
+  prev.onclick=()=>{if(page>0){page--;draw();}};
+  next.onclick=()=>{if((page+1)*20<list.length){page++;draw();}};
+  draw();
+ }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='營收動能讀取失敗：'+e.message;}}
 }

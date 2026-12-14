@@ -148,7 +148,83 @@ async function stockExtra(ticker,tab){
 }
 async function themeData(){const r=await db.from('gmi_theme_snapshot').select('payload').eq('id',1).maybeSingle();if(r.error)throw r.error;return r.data?.payload;}
 function themeNews(r){return r.articles.map(a=>`<div class="item"><a href="${esc(validUrl(a.url))}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a><small>${esc(date(a.published_at))}｜${esc(a.source_id)}｜${esc(a.direction)}</small></div>`).join('');}
-async function themeView(){content.innerHTML='<h2>動態熱門題材</h2><p class="muted">族群相對漲幅30%＋量比25%＋新聞25%＋新聞加速度10%＋重大事件線索10%（初始規則）；市場資料缺失不補分。標題去重，非完整事件去重；熱度不是利多或上漲機率。</p><select id="themePeriod"><option value="1">今日</option><option value="3">近3日</option><option value="7" selected>近7日</option><option value="30">近30日</option><option value="90">近90日</option></select><select id="themeSort"><option value="score">綜合熱度</option><option value="newsScore">新聞熱度</option><option value="market">市場熱度</option></select><div id="themeRows">讀取中…</div>';const target=document.getElementById('themeRows'),period=document.getElementById('themePeriod');const p=await themeData();if(!target.isConnected)return;if(!p){target.textContent='尚無題材快照，請執行 Market data sync。';return;}function draw(){const w=p.windows[period.value];target.innerHTML=`<p class="muted">快照：${esc(date(p.generated_at))}｜行情：${esc(p.marketDate||'未就緒')}｜區間新聞 ${w.count} 篇｜${w.insufficient?'歷史新聞不足所選區間':'已涵蓋區間起點，仍不保證完整'}</p>`+[...w.rows].sort((a,b)=>(b[document.getElementById("themeSort").value]??-1)-(a[document.getElementById("themeSort").value]??-1)).slice(0,10).map((r,i)=>`<details class="item"><summary><strong>${i+1}. ${esc(r.name)}　${fmt(r.score)} 分</strong>　${r.change==null?'新上榜／無前次':r.change>0?'↑'+r.change:r.change<0?'↓'+Math.abs(r.change):'持平'}　新聞 ${r.count} 篇</summary><p>新聞分 ${fmt(r.newsScore)}｜市場分 ${fmt(r.market)}｜對應行情期間平均漲跌 ${fmt(r.meanReturn)}%｜平均量比 ${fmt(r.meanVolume)}｜上漲 ${r.up} / 下跌 ${r.down}</p><div class="tablewrap"><table><tr><th>候選個股</th><th>收盤</th><th>日漲跌%</th><th>量比</th></tr>${r.members.map(m=>`<tr><td><button class="stocklink" data-theme-ticker="${esc(m.ticker)}">${esc(m.ticker)} ${esc(shortName(m.name))}</button></td><td>${fmt(m.stock?.close)}</td><td>${fmt(m.stock?.return1)}</td><td>${fmt(m.stock?.volume_ratio)}</td></tr>`).join('')}</table></div><p class="muted">${r.members.length?'候選產業關聯，未驗證供應關係':'尚無已設定候選個股'}</p>${themeNews(r)}</details>`).join('');target.querySelectorAll('[data-theme-ticker]').forEach(b=>b.onclick=()=>{const m=w.rows.flatMap(r=>r.members).find(m=>m.ticker===b.dataset.themeTicker);if(m)openStock({...m,...m.stock,market_date:p.marketDate});});}period.onchange=draw;document.getElementById("themeSort").onchange=draw;draw();}
+// V2.12.0 題材資金流向：法人估算金額加到熱門題材頁，只顯示、不改題材熱度評分
+function computeThemeFlows(themeRows,instRows,closeMap){
+ const inst=instRows||[];
+ const dates=[...new Set(inst.map(r=>r?.trade_date).filter(Boolean))].sort().reverse();
+ const dates5=dates.slice(0,5),latestDate=dates[0]||null;
+ const byKey=new Map();
+ for(const r of inst){if(r?.ticker&&r?.trade_date)byKey.set(r.ticker+'|'+r.trade_date,r);}
+ function memberAmount(ticker,dateList){
+  const close=closeMap?.get(ticker);
+  if(close==null)return null;
+  const sums={foreign:0,trust:0,dealer:0,total:0};
+  const seen={foreign:false,trust:false,dealer:false,total:false};
+  for(const day of dateList){
+   const r=byKey.get(ticker+'|'+day);
+   if(!r)continue;
+   const f=numOrNull(r.foreign_net),t=numOrNull(r.trust_net),d=numOrNull(r.dealer_net);
+   let tot=numOrNull(r.total_net);
+   if(tot==null&&(f!=null||t!=null||d!=null))tot=(f||0)+(t||0)+(d||0);
+   if(f!=null){sums.foreign+=f*close;seen.foreign=true;}
+   if(t!=null){sums.trust+=t*close;seen.trust=true;}
+   if(d!=null){sums.dealer+=d*close;seen.dealer=true;}
+   if(tot!=null){sums.total+=tot*close;seen.total=true;}
+  }
+  if(!seen.total)return null;
+  const yi=k=>seen[k]?sums[k]/100000000:null;
+  return {foreign:yi('foreign'),trust:yi('trust'),dealer:yi('dealer'),total:yi('total')};
+ }
+ const flows=(themeRows||[]).map(row=>{
+  const members=[...new Map((row?.members||[]).filter(m=>m?.ticker).map(m=>[m.ticker,m])).values()];
+  const acc={latest:0,flow5:0,foreign5:0,trust5:0,dealer5:0};
+  const seen={latest:false,foreign5:false,trust5:false,dealer5:false};
+  let counted=0;
+  for(const m of members){
+   const a5=memberAmount(m.ticker,dates5);
+   if(a5){
+    counted++;acc.flow5+=a5.total;
+    if(a5.foreign!=null){acc.foreign5+=a5.foreign;seen.foreign5=true;}
+    if(a5.trust!=null){acc.trust5+=a5.trust;seen.trust5=true;}
+    if(a5.dealer!=null){acc.dealer5+=a5.dealer;seen.dealer5=true;}
+   }
+   const a1=latestDate?memberAmount(m.ticker,[latestDate]):null;
+   if(a1){acc.latest+=a1.total;seen.latest=true;}
+  }
+  return {name:row?.name||null,latest:seen.latest?acc.latest:null,flow5:counted?acc.flow5:null,foreign5:seen.foreign5?acc.foreign5:null,trust5:seen.trust5?acc.trust5:null,dealer5:seen.dealer5?acc.dealer5:null,counted,totalMembers:members.length};
+ });
+ return {flows,latestDate,dates5};
+}
+function sortThemesByFlow(rows,flows){
+ return (rows||[]).map((r,i)=>({r,f:flows?.[i]?.flow5??null,i})).sort((a,b)=>{
+  if(a.f==null&&b.f==null)return a.i-b.i;
+  if(a.f==null)return 1;
+  if(b.f==null)return -1;
+  return b.f-a.f||a.i-b.i;
+ }).map(x=>x.r);
+}
+async function fetchThemeInst(){
+ const latestQ=await db.from('gmi_institutional_daily').select('trade_date').order('trade_date',{ascending:false}).limit(1);
+ if(latestQ.error)throw latestQ.error;
+ const d0=latestQ.data?.[0]?.trade_date;
+ if(!d0)return [];
+ async function fetchDay(date){let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_institutional_daily').select('trade_date,ticker,foreign_net,trust_net,dealer_net,total_net').eq('trade_date',date).range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;}
+ const guesses=guessTradingDates(d0,10);
+ const all=(await Promise.all(guesses.map(fetchDay))).flat();
+ const actual=[...new Set(all.map(r=>r.trade_date))].sort().reverse().slice(0,5);
+ return all.filter(r=>actual.includes(r.trade_date));
+}
+async function themeView(){content.innerHTML='<h2>動態熱門題材</h2><p class="muted">族群相對漲幅30%＋量比25%＋新聞25%＋新聞加速度10%＋重大事件線索10%（初始規則）；市場資料缺失不補分。標題去重，非完整事件去重；熱度不是利多或上漲機率。法人資金流向為成員法人買賣超估算金額，只顯示、不納入熱度分數。</p><select id="themePeriod"><option value="1">今日</option><option value="3">近3日</option><option value="7" selected>近7日</option><option value="30">近30日</option><option value="90">近90日</option></select><select id="themeSort"><option value="score">綜合熱度</option><option value="newsScore">新聞熱度</option><option value="market">市場熱度</option><option value="flow5">法人近5日金額</option></select><div id="themeRows">讀取中…</div>';const target=document.getElementById('themeRows'),period=document.getElementById('themePeriod');const p=await themeData();if(!target.isConnected)return;if(!p){target.textContent='尚無題材快照，請執行 Market data sync。';return;}
+ const closeMap=new Map();
+ for(const w of Object.values(p.windows||{})){for(const r of w?.rows||[]){for(const m of r?.members||[]){const c=posNum(m?.stock?.close);if(m?.ticker&&c!=null&&!closeMap.has(m.ticker))closeMap.set(m.ticker,c);}}}
+ let instRows=null,flowError=null;
+ const amt=v=>v==null?'—':fmt(v)+' 億';
+ function draw(){const w=p.windows[period.value];const sortKey=document.getElementById("themeSort").value;const flowResult=instRows?computeThemeFlows(w.rows,instRows,closeMap):null;const flowByRow=new Map((w.rows||[]).map((r,i)=>[r,flowResult?.flows?.[i]||null]));const sorted=sortKey==='flow5'?sortThemesByFlow(w.rows,flowResult?.flows):[...w.rows].sort((a,b)=>(b[sortKey]??-1)-(a[sortKey]??-1));
+ const flowMeta=flowError?'<p class="muted">法人資金流向讀取失敗，資金欄顯示 —，題材熱度不受影響。</p>':!instRows?'<p class="muted">法人資金流向讀取中…</p>':`<p class="muted">法人最新日 ${esc(flowResult.latestDate||'—')}｜近${flowResult.dates5.length}日 ${flowResult.dates5.length?esc(flowResult.dates5[flowResult.dates5.length-1])+' ～ '+esc(flowResult.dates5[0]):'—'}｜金額為法人買賣超股數乘最新收盤價估算（億元），非官方公布金額；成員為候選產業關聯、未驗證供應關係，題材間成員重疊、金額不可加總；僅供研究，不構成投資建議。</p>`;
+ target.innerHTML=`<p class="muted">快照：${esc(date(p.generated_at))}｜行情：${esc(p.marketDate||'未就緒')}｜區間新聞 ${w.count} 篇｜${w.insufficient?'歷史新聞不足所選區間':'已涵蓋區間起點，仍不保證完整'}</p>`+flowMeta+sorted.slice(0,10).map((r,i)=>{const f=flowByRow.get(r);const flowText=instRows&&!flowError?`　法人今日 <span class="${tone(f?.latest)}">${amt(f?.latest)}</span>｜近5日 <span class="${tone(f?.flow5)}">${amt(f?.flow5)}</span>`:'　法人今日 —｜近5日 —';const flowDetail=instRows&&!flowError?`<p>法人近5日：外資 <span class="${tone(f?.foreign5)}">${amt(f?.foreign5)}</span>｜投信 <span class="${tone(f?.trust5)}">${amt(f?.trust5)}</span>｜自營 <span class="${tone(f?.dealer5)}">${amt(f?.dealer5)}</span>｜計入 ${fmt(f?.counted)} / ${fmt(f?.totalMembers)} 檔成員</p>`:'';return `<details class="item"><summary><strong>${i+1}. ${esc(r.name)}　${fmt(r.score)} 分</strong>　${r.change==null?'新上榜／無前次':r.change>0?'↑'+r.change:r.change<0?'↓'+Math.abs(r.change):'持平'}　新聞 ${r.count} 篇${flowText}</summary><p>新聞分 ${fmt(r.newsScore)}｜市場分 ${fmt(r.market)}｜對應行情期間平均漲跌 ${fmt(r.meanReturn)}%｜平均量比 ${fmt(r.meanVolume)}｜上漲 ${r.up} / 下跌 ${r.down}</p>${flowDetail}<div class="tablewrap"><table><tr><th>候選個股</th><th>收盤</th><th>日漲跌%</th><th>量比</th></tr>${r.members.map(m=>`<tr><td><button class="stocklink" data-theme-ticker="${esc(m.ticker)}">${esc(m.ticker)} ${esc(shortName(m.name))}</button></td><td>${fmt(m.stock?.close)}</td><td>${fmt(m.stock?.return1)}</td><td>${fmt(m.stock?.volume_ratio)}</td></tr>`).join('')}</table></div><p class="muted">${r.members.length?'候選產業關聯，未驗證供應關係':'尚無已設定候選個股'}</p>${themeNews(r)}</details>`;}).join('');target.querySelectorAll('[data-theme-ticker]').forEach(b=>b.onclick=()=>{const m=w.rows.flatMap(r=>r.members).find(m=>m.ticker===b.dataset.themeTicker);if(m)openStock({...m,...m.stock,market_date:p.marketDate});});}
+ period.onchange=draw;document.getElementById("themeSort").onchange=draw;draw();
+ fetchThemeInst().then(rows=>{instRows=rows;if(target.isConnected)draw();}).catch(e=>{flowError=e;if(target.isConnected)draw();});
+}
 
 async function backtestView(){
  content.innerHTML='<h2>技術訊號歷史回測</h2><div id="bt">讀取中…</div>';

@@ -1,5 +1,15 @@
 export const horizons=[1,3,5,10,20];
 const valid=r=>r&&Number(r.close)>0&&Number(r.volume)>0;
+// V2.17.0：排行可隔天產生；只要是尚未記錄的新 signal_date 就記錄前50名，先到先得。
+export function capturePlan(p,existingDates,now=Date.now()){
+ const day=p?.trade_date,generated=Date.parse(p?.generated_at);
+ const validDay=typeof day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day+'T00:00:00Z'))&&new Date(day+'T00:00:00Z').toISOString().slice(0,10)===day;
+ if(!validDay)return {capture:false,reason:'invalid trade_date',rows:[]};
+ if(!Number.isFinite(generated)||generated>now)return {capture:false,reason:'invalid generated_at',rows:[]};
+ if(!Array.isArray(p.rows)||!p.rows.length)return {capture:false,reason:'no ranking rows',rows:[]};
+ if(new Set(existingDates||[]).has(day))return {capture:false,reason:'already recorded',rows:[]};
+ return {capture:true,reason:'new signal_date',rows:p.rows.slice(0,50)};
+}
 export function evaluate(history,prices,companies){
  const dates=[...new Set(prices.map(r=>r.trade_date))].sort(), by=new Map(), markets=new Map(), cache=new Map();
  for(const r of prices){if(!by.has(r.ticker))by.set(r.ticker,new Map());by.get(r.ticker).set(r.trade_date,r);}

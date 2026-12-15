@@ -1,13 +1,16 @@
-import {evaluate} from './tracking-engine.mjs';
+import {capturePlan,evaluate} from './tracking-engine.mjs';
 const base=process.env.SUPABASE_URL?.replace(/\/$/,''),key=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!base||!key)throw Error('Missing Supabase secrets');
 async function api(path,opts={}){const r=await fetch(`${base}/rest/v1/${path}`,{...opts,headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json',...opts.headers},signal:AbortSignal.timeout(60000)});const t=await r.text();if(!r.ok)throw Error(`${r.status}: ${t}`);return t?JSON.parse(t):null;}
 async function all(path){let out=[];for(let offset=0;;offset+=500){const a=await api(`${path}&limit=500&offset=${offset}`);out.push(...a);if(a.length<500)return out;}}
 const p=(await api('gmi_rank_snapshot?select=payload&id=eq.1'))[0]?.payload;if(!p?.rows?.length)throw Error('No ranking');
-const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-if(p.trade_date===today&&Number.isFinite(Date.parse(p.generated_at))&&Date.parse(p.generated_at)<=Date.now()){
- const result=await api('rpc/gmi_capture_rank_v281',{method:'POST',body:JSON.stringify({p_day:p.trade_date,p_captured:p.generated_at,p_payload:{version:p.version||'2.8.0',rows:p.rows.slice(0,10)}})});
- console.log('Ranking capture:',result);
-}else console.log('No new same-day ranking; tracking existing history only');
+// 舊 RPC gmi_capture_rank_v281 硬性要求同日且只接受前10名，與隔天同步及前50名需求不相容；
+// gmi_rank_history 已授權 service_role select/insert，故先查 signal_date 再直接 insert，不改表、不覆蓋先到紀錄。
+const existing=typeof p.trade_date==='string'?await api(`gmi_rank_history?select=signal_date&signal_date=eq.${encodeURIComponent(p.trade_date)}`):[];
+const plan=capturePlan(p,(existing||[]).map(x=>x.signal_date));
+if(plan.capture){
+ await api('gmi_rank_history?on_conflict=signal_date',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify({signal_date:p.trade_date,captured_at:p.generated_at,payload:{version:p.version||'2.8.0',rows:plan.rows}})});
+ console.log(`Ranking capture: inserted ${p.trade_date} top ${plan.rows.length}`);
+}else console.log(`Ranking capture skipped: ${plan.reason}; tracking existing history only`);
 const history=await all('gmi_rank_history?select=*&order=signal_date.desc');
 const previous=(await api('gmi_tracking_snapshot?select=payload&id=eq.1'))[0]?.payload?.rows||[];
 const authoritative=new Map(history.map(h=>[h.signal_date,h]));

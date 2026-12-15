@@ -80,6 +80,7 @@ async function show(tab){active=tab;document.querySelectorAll('[data-tab]').forE
  else if(tab==='div')await divView();
  else if(tab==='amt')await amtView();
  else if(tab==='rev')await revView();
+ else if(tab==='combo')await comboView();
  else if(tab==='sent')await sentView();
  else if(tab==='tracking')await trackingView();
  else if(tab==='backtest')await backtestView();
@@ -610,6 +611,115 @@ async function revView(){
   next.onclick=()=>{if((page+1)*20<list.length){page++;draw();}};
   draw();
  }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='營收動能讀取失敗：'+e.message;}}
+}
+
+
+// V2.14.0 營收＋法人＋本益比組合篩選：三條件同時篩，只顯示不納入評分
+function computeComboList(revRows,instRows,dates,snapMap,peMap,filters){
+ const f=filters||{};
+ const minYoy=numOrNull(f.minYoy);
+ const minInstAmt=numOrNull(f.minInstAmt);
+ const maxPeRatio=numOrNull(f.maxPeRatio);
+ const market=f.market||'all';
+ const sort=f.sort||'yoy';
+ const dateList=[...new Set((dates||[]).filter(Boolean))].sort().reverse().slice(0,5);
+ const inWindow=new Set(dateList);
+ const instByTicker=new Map();
+ for(const r of instRows||[]){
+  if(!r?.ticker||!inWindow.has(r.trade_date))continue;
+  if(!instByTicker.has(r.ticker))instByTicker.set(r.ticker,new Map());
+  instByTicker.get(r.ticker).set(r.trade_date,r);
+ }
+ function instAmount(ticker,close){
+  const byDate=instByTicker.get(ticker);
+  if(!byDate||close==null)return {amt:null,days:0};
+  let shares=0,days=0,seen=false;
+  for(const day of dateList){
+   const r=byDate.get(day);
+   if(!r)continue;
+   const fv=numOrNull(r.foreign_net),tv=numOrNull(r.trust_net),dv=numOrNull(r.dealer_net);
+   let tot=numOrNull(r.total_net);
+   if(tot==null&&(fv!=null||tv!=null||dv!=null))tot=(fv||0)+(tv||0)+(dv||0);
+   if(tot==null)continue;
+   shares+=tot;days++;seen=true;
+  }
+  return {amt:seen?shares*close/100000000:null,days};
+ }
+ const out=[];const seenRev=new Set();
+ for(const r of revRows||[]){
+  const ticker=r?.ticker;
+  if(!ticker||seenRev.has(ticker))continue;
+  seenRev.add(ticker);
+  const p=r.payload||{};
+  const yoy=numOrNull(p.yoy),mom=numOrNull(p.mom),cumYoy=numOrNull(p.cumulative_yoy);
+  const snap=snapMap?.get(ticker)||null;
+  const close=posNum(snap?.close);
+  const inst=instAmount(ticker,close);
+  const peInfo=peMap?.get(ticker)||null;
+  const pe=validPe(peInfo?.pe),med=validPe(peInfo?.med);
+  const ratio=peRatio(pe,med);
+  if(minYoy!=null&&(yoy==null||yoy<minYoy))continue;
+  if(minInstAmt!=null&&(inst.amt==null||(minInstAmt===0?!(inst.amt>0):inst.amt<minInstAmt)))continue;
+  if(maxPeRatio!=null&&(ratio==null||ratio>maxPeRatio))continue;
+  if(market!=='all'&&(snap?.market||'')!==market)continue;
+  out.push({ticker,yoy,mom,cumYoy,instAmt:inst.amt,instDays:inst.days,pe,med,peRatio:ratio,close,return5:numOrNull(snap?.return5),score:numOrNull(snap?.score),market:snap?.market||null});
+ }
+ const key={yoy:'yoy',inst:'instAmt',score:'score'}[sort]||null;
+ out.sort((a,b)=>{
+  if(sort==='peRatio'){
+   if(a.peRatio==null&&b.peRatio==null)return a.ticker.localeCompare(b.ticker);
+   if(a.peRatio==null)return 1;
+   if(b.peRatio==null)return -1;
+   return a.peRatio-b.peRatio||a.ticker.localeCompare(b.ticker);
+  }
+  const av=a[key||'yoy'],bv=b[key||'yoy'];
+  if(av==null&&bv==null)return a.ticker.localeCompare(b.ticker);
+  if(av==null)return 1;
+  if(bv==null)return -1;
+  return bv-av||a.ticker.localeCompare(b.ticker);
+ });
+ return out;
+}
+
+async function comboView(){
+ content.innerHTML=`<h2>營收＋法人＋本益比組合篩選</h2><p class="subnote">三條件同時篩：營收年增、法人近5日買超金額、本益比比同業便宜。法人金額為股數乘最新收盤價估算（億元），非官方公布金額，近5日也用最新收盤價估算，缺日不計。本益比比值低不代表低估，也可能是基本面轉弱、市場先反映。三條件是篩選工具、不是買進訊號，只顯示不納入潛力股評分，僅供研究，不構成投資建議。</p><div id="comboMeta">讀取中…</div><div class="screenfilters"><label>營收年增至少<select id="comboMinYoy"><option value="">全部</option><option value="0">0%</option><option value="10" selected>10%</option><option value="20">20%</option><option value="30">30%</option></select></label><label>法人近5日金額至少<select id="comboMinInst"><option value="">全部</option><option value="0" selected>&gt;0 億</option><option value="1">1 億</option><option value="5">5 億</option></select></label><label>本益比/同業至多<select id="comboMaxPe"><option value="">全部</option><option value="1" selected>1.0</option><option value="0.8">0.8</option><option value="0.6">0.6</option></select></label><label>市場<select id="comboMarket"><option value="all">全部</option><option>TWSE</option><option>TPEx</option></select></label><label>排序<select id="comboSort"><option value="yoy">營收年增</option><option value="inst">法人近5日金額</option><option value="peRatio">本益比比值（低→高）</option><option value="score">技術分</option></select></label></div><div id="comboResults" class="tablewrap">讀取中…</div><p><button id="comboPrev">上一頁</button> <button id="comboNext">下一頁</button> <span id="comboPage"></span></p>`;
+ const meta=document.getElementById('comboMeta'),target=document.getElementById('comboResults'),prev=document.getElementById('comboPrev'),next=document.getElementById('comboNext'),pageEl=document.getElementById('comboPage');
+ try{
+  const [rev,instRows,screen,peData]=await Promise.all([fetchRevData(),fetchThemeInst(),(async()=>{let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_screen_snapshot').select('ticker,name,market,trade_date,close,return5,return20,score,ma5,ma10,ma20,ma60,avg_volume5,avg_volume20').order('ticker').range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;})(),loadPePeerData()]);
+  if(!target.isConnected)return;
+  if(!rev.latest.length){meta.textContent='尚無月營收資料。';target.innerHTML='尚無月營收資料，請先執行 Market data sync 同步基本面資料。';prev.disabled=next.disabled=true;return;}
+  if(!instRows.length){meta.textContent='尚無法人資料。';target.innerHTML='尚無法人資料，請先執行 Institutional history backfill (manual only) 或 Institutional data import (manual only) 補齊法人買賣資料。';prev.disabled=next.disabled=true;return;}
+  const screenMap=new Map(screen.map(x=>[x.ticker,x]));
+  const dates=[...new Set(instRows.map(r=>r.trade_date).filter(Boolean))].sort().reverse();
+  const snapDate=screen.reduce((a,x)=>x.trade_date&&(!a||x.trade_date>a)?x.trade_date:a,null);
+  // PE 補抓：loadPePeerData 只含產業成員，營收候選股缺估值者一次補齊，之後切換門檻不需再抓
+  const missing=[...new Set(rev.latest.map(x=>x.ticker).filter(t=>t&&!peData.valuationMap.has(t)))];
+  if(missing.length){try{const extra=await fetchValuationFor(missing);for(const [k,v] of extra)peData.valuationMap.set(k,v);const vd=[...peData.valuationMap.values()].reduce((a,x)=>!a||x.period>a?x.period:a,null);if(vd)peData.valDate=vd;}catch(e){}}
+  if(!target.isConnected)return;
+  const peMap=new Map();
+  for(const t of new Set(rev.latest.map(x=>x.ticker).filter(Boolean))){const c=peCells(t,peData.valuationMap,peData.peerMap);peMap.set(t,{pe:c.pe,med:c.med});}
+  let page=0,list=[];let drawSeq=0;
+  function draw(){
+   const mySeq=++drawSeq;
+   const yoyRaw=document.getElementById('comboMinYoy').value;
+   const instRaw=document.getElementById('comboMinInst').value;
+   const peRaw=document.getElementById('comboMaxPe').value;
+   const market=document.getElementById('comboMarket').value;
+   const sort=document.getElementById('comboSort').value;
+   list=computeComboList(rev.latest,instRows,dates,screenMap,peMap,{minYoy:yoyRaw===''?null:Number(yoyRaw),minInstAmt:instRaw===''?null:Number(instRaw),maxPeRatio:peRaw===''?null:Number(peRaw),market,sort});
+   if(mySeq!==drawSeq||!target.isConnected)return;
+   const range=dates.length?dates[Math.min(5,dates.length)-1]+' ～ '+dates[0]:'—';
+   meta.textContent=`營收月份 ${rev.period}｜法人最新日 ${dates[0]||'—'}｜法人近${Math.min(5,dates.length)}日區間 ${range}｜行情日期 ${snapDate||'—'}｜估值 ${peData.valDate||'尚無估值資料'}｜符合 ${list.length} 檔`;
+   const subset=list.slice(page*20,page*20+20);
+   target.innerHTML=subset.length?`<table><thead><tr>${['排名','代號','名稱','營收年增%','月增%','法人近5日金額（億元）','本益比','同業中位數','比值','收盤','5日%','技術分'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${subset.map((x,i)=>{const s=screenMap.get(x.ticker);return `<tr><td>${page*20+i+1}</td><td>${esc(x.ticker)}</td><td>${s?`<button class="stocklink" data-ticker="${esc(x.ticker)}">${esc(shortName(s.name))}</button>`:esc(x.ticker)}</td><td class="${tone(x.yoy)}">${fmt(x.yoy)}</td><td class="${tone(x.mom)}">${fmt(x.mom)}</td><td class="${tone(x.instAmt)}" title="計入 ${x.instDays} 天"><strong>${fmt(x.instAmt)}</strong></td><td>${fmt(x.pe)}</td><td>${fmt(x.med)}</td><td>${fmt(x.peRatio)}</td><td>${fmt(x.close)}</td><td class="${tone(x.return5)}">${fmt(x.return5)}</td><td>${fmt(x.score)}</td></tr>`}).join('')}</tbody></table>`:'符合三條件的股票為 0 檔，可放寬年增、法人金額或本益比門檻再試。';
+   target.querySelectorAll('.stocklink').forEach(b=>b.onclick=()=>{const s=screenMap.get(b.dataset.ticker);if(s)openStock({...s,market_date:s.trade_date});});
+   prev.disabled=page===0;next.disabled=(page+1)*20>=list.length;pageEl.textContent=list.length?`第 ${page+1} 頁｜共 ${list.length} 檔`:'';
+  }
+  for(const id of ['comboMinYoy','comboMinInst','comboMaxPe','comboMarket','comboSort'])document.getElementById(id).onchange=()=>{page=0;draw();};
+  prev.onclick=()=>{if(page>0){page--;draw();}};
+  next.onclick=()=>{if((page+1)*20<list.length){page++;draw();}};
+  draw();
+ }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='組合篩選讀取失敗：'+e.message;}}
 }
 
 // V2.11.0 大盤情緒儀表板：漲跌家數、站上 MA20、技術分分布與法人估算金額，只顯示不改評分

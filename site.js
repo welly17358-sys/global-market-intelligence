@@ -34,7 +34,7 @@ function computePeerMedians(themePayload,valuationMap){const rows=themePayload?.
 function peCells(ticker,valuationMap,peerMap){const v=valuationMap.get(ticker);const peer=peerMap.get(ticker);const pe=v?.pe??null;const med=peer?.median??null;return {pe,med,ratio:peRatio(pe,med),period:v?.period??null,themeName:peer?.themeName??null,n:peer?.n??null}}
 async function fetchValuationFor(tickers){const map=new Map();const list=[...new Set((tickers||[]).filter(Boolean))];for(let i=0;i<list.length;i+=100){const chunk=list.slice(i,i+100);for(let off=0;;off+=500){const r=await db.from('gmi_fundamentals').select('ticker,period,payload').eq('kind','valuation').in('ticker',chunk).order('period',{ascending:false}).range(off,off+499);if(r.error)throw r.error;const part=pickLatestValuation(r.data||[]);for(const [k,v] of part){const cur=map.get(k);if(!cur||v.period>cur.period)map.set(k,v);}if((r.data||[]).length<500)break;}}return map}
 async function loadPePeerData(){try{const p=await themeData();if(!p)return {peerMap:new Map(),valuationMap:new Map(),valDate:null};const rows=p?.windows?.[7]?.rows||[];const memberTickers=[...new Set(rows.filter(r=>r?.industry&&Array.isArray(r.members)).flatMap(r=>r.members.map(m=>m.ticker)).filter(Boolean))];const valuationMap=await fetchValuationFor(memberTickers);const peerMap=computePeerMedians(p,valuationMap);const valDate=[...valuationMap.values()].reduce((a,x)=>!a||x.period>a?x.period:a,null);return {peerMap,valuationMap,valDate};}catch(e){return {peerMap:new Map(),valuationMap:new Map(),valDate:null};}}
-let active='news';
+let active='home';
 async function query(table,select='*',limit=50,order){let q=db.from(table).select(select).limit(limit);if(order)q=q.order(order,{ascending:false});const r=await q;if(r.error)throw r.error;return r.data||[]}
 async function count(table){const {count,error}=await db.from(table).select('*',{count:'exact',head:true});if(error)throw error;return count??0}
 async function refresh(){
@@ -96,7 +96,8 @@ async function statusView(){
 }
 async function show(tab){active=tab;content=rootContent;document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===tab;b.classList.toggle('active',on);if(on)b.scrollIntoView({block:'nearest',inline:'nearest'});});content.textContent='讀取中…';
  try{
- if(tab==='news')await modeView([['brief','情報摘要',newsBriefView],['events','新聞個股關聯',eventView],['mops','MOPS 公告',mopsView]]);
+ if(tab==='home')await homeView();
+ else if(tab==='news')await modeView([['brief','情報摘要',newsBriefView],['events','新聞個股關聯',eventView],['mops','MOPS 公告',mopsView]]);
  else if(tab==='stocks')await stockView();
  else if(tab==='screen')await screenView();
  else if(tab==='themes')await themeView();
@@ -898,4 +899,133 @@ async function sentView(){
    instCards(`法人買賣超估算金額（最新日 ${esc(s.latestInstDate||'—')}）`,s.instLatest)+
    instCards(`法人近${s.dates5.length}日累計估算金額（${esc(instRange)}）`,s.inst5);
  }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='大盤情緒讀取失敗：'+e.message;}}
+}
+
+// V2.23.0 四象限首頁總覽：重用既有 compute 函式與抓取方式，只呈現、不改計算
+async function homeView(){
+ const card=(id,title,tab)=>`<section class="homecard"><div class="homehead"><h3>${title}</h3><button class="homemore" data-home-tab="${tab}">看全部 →</button></div><div id="${id}">讀取中…</div></section>`;
+ content.innerHTML='<h2>首頁總覽</h2><p class="subnote">四象限摘要，各卡日期分開標示；法人金額為買賣超股數乘最新收盤價估算，非官方公布金額。僅供研究，不構成投資建議。</p><div class="homegrid">'
+  +card('homeSent','加權指數＋大盤情緒','sent')
+  +card('homeThemes','熱門題材','themes')
+  +card('homeRank','潛力股排行','rank')
+  +card('homeFlow','法人資金流向','flow')
+  +'</div>';
+ content.querySelectorAll('[data-home-tab]').forEach(b=>b.onclick=()=>show(b.dataset.homeTab));
+ const amt=v=>v==null?'—':fmt(v)+' 億';
+ const signed=v=>v==null?'—':(v>0?'+':'')+fmt(v);
+ const pctText=v=>v==null?'—':fmt(v)+'%';
+ // 共用抓取：題材快照（含指數）、法人近5日、全市場快照；各卡獨立 catch，互不拖垮
+ const themeP=themeData();
+ const instP=fetchThemeInst();
+ const screenP=(async()=>{let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_screen_snapshot').select('ticker,name,market,trade_date,close,return1,return5,ma20,score,ma5,ma10,ma60,avg_volume5,avg_volume20').order('ticker').range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;})();
+ // 左上：加權指數＋大盤情緒
+ (async()=>{
+  const el=document.getElementById('homeSent');if(!el)return;
+  try{
+   const [p,screen,inst]=await Promise.all([themeP.catch(()=>null),screenP,instP]);
+   if(!el.isConnected)return;
+   const idx=p?.index;
+   const snapDate=screen.reduce((a,x)=>x.trade_date&&(!a||x.trade_date>a)?x.trade_date:a,null);
+   const s=computeSentiment(screen,inst);
+   const bar=`<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:#1e3a5c;margin:8px 0" role="img" aria-label="上漲 ${s.up} 檔、下跌 ${s.down} 檔、平盤或缺值 ${s.flat} 檔"><div style="width:${s.upPct||0}%;background:${K_UP}"></div><div style="width:${s.flatPct||0}%;background:#47617f"></div><div style="width:${s.downPct||0}%;background:${K_DOWN}"></div></div>`;
+   const idxHtml=idx?`<p class="muted">加權指數（${esc(idx.date||'—')}，證交所官方）</p><div class="homebig ${tone(idx.change)}">${fmt(idx.close)}</div><p class="${tone(idx.change)}"><strong>${signed(idx.change)}（${signed(idx.changePct)}%）</strong></p>`
+    :'<p class="muted">加權指數待下次更新（Market data sync 跑過後顯示）。</p>';
+   el.innerHTML=idxHtml
+    +`<p class="muted">大盤情緒（行情日 ${esc(snapDate||'—')}｜法人日 ${esc(s.latestInstDate||'—')}）</p>${bar}`
+    +`<div class="detailstats"><div>上漲<br><strong class="pos">${fmt(s.up)} 檔（${pctText(s.upPct)}）</strong></div><div>下跌<br><strong class="neg">${fmt(s.down)} 檔（${pctText(s.downPct)}）</strong></div><div>站上 MA20<br><strong>${fmt(s.aboveMa20)} / ${fmt(s.hasMa20)}（${pctText(s.aboveMa20Pct)}）</strong></div></div>`
+    +`<p>法人今日合計 <strong class="${tone(s.instLatest.total)}">${amt(s.instLatest.total)}</strong>｜近${s.dates5.length}日合計 <strong class="${tone(s.inst5.total)}">${amt(s.inst5.total)}</strong></p>`;
+  }catch(e){if(el.isConnected)el.textContent='讀取失敗：'+e.message;}
+ })();
+ // 右上：熱門題材升溫榜＋法人近5日金額
+ (async()=>{
+  const el=document.getElementById('homeThemes');if(!el)return;
+  try{
+   const p=await themeP;
+   if(!el.isConnected)return;
+   if(!p){el.textContent='尚無題材快照，請執行 Market data sync。';return;}
+   const rows7=p.windows?.[7]?.rows||[],rows30=p.windows?.[30]?.rows||[];
+   if(!rows7.length||!rows30.length){el.textContent='尚無足夠題材資料。';return;}
+   const heating=computeHeatChange(rows7,rows30).filter(x=>x.delta!=null).slice(0,5);
+   let flowByName=new Map(),flowNote='法人近5日金額讀取中…';
+   const draw=()=>{
+    if(!el.isConnected)return;
+    el.innerHTML=`<p class="muted">升溫榜（近7日－近30日熱度變化）｜行情日 ${esc(p.marketDate||'—')}</p>`
+     +`<div class="tablewrap"><table><thead><tr><th>題材</th><th>變化</th><th>法人近5日</th></tr></thead><tbody>${heating.map(x=>{const f=flowByName.get(x.name);return `<tr><td>${esc(x.name)} <span class="muted">${x.industry?'官方產業':'自訂'}</span></td><td class="${tone(x.delta)}"><strong>${signed(x.delta)}</strong></td><td class="${tone(f)}">${amt(f)}</td></tr>`}).join('')||'<tr><td colspan="3">尚無資料</td></tr>'}</tbody></table></div>`
+     +`<p class="muted">${esc(flowNote)}</p>`;
+   };
+   draw();
+   try{
+    const inst=await instP;
+    const closeMap=new Map();
+    for(const r of rows7){for(const m of r?.members||[]){const c=posNum(m?.stock?.close);if(m?.ticker&&c!=null&&!closeMap.has(m.ticker))closeMap.set(m.ticker,c);}}
+    const fr=computeThemeFlows(rows7,inst,closeMap);
+    flowByName=new Map(fr.flows.map(f=>[f.name,f.flow5]));
+    flowNote=`法人最新日 ${fr.latestDate||'—'}｜金額為成員法人買賣超估算，候選產業關聯未驗證，題材間不可加總。`;
+   }catch(e){flowNote='法人近5日金額讀取失敗，升溫榜不受影響。';}
+   draw();
+  }catch(e){if(el.isConnected)el.textContent='讀取失敗：'+e.message;}
+ })();
+ // 左下：潛力股排行前5＋法人連買
+ (async()=>{
+  const el=document.getElementById('homeRank');if(!el)return;
+  try{
+   const r=await db.from('gmi_rank_snapshot').select('payload').eq('id',1).maybeSingle();
+   if(r.error)throw r.error;
+   if(!el.isConnected)return;
+   const p=r.data?.payload;
+   if(!p?.rows?.length){el.textContent='尚無排行快照，請執行 Market data sync。';return;}
+   const top=p.rows.slice(0,5);
+   el.innerHTML=`<p class="muted">行情日 ${esc(p.trade_date||'—')}｜符合 ${fmt(p.eligible)} / ${fmt(p.screened)} 檔</p>`
+    +`<div class="tablewrap"><table><thead><tr><th>排名</th><th>代號</th><th>名稱</th><th>總分</th><th>法人連買</th></tr></thead><tbody>${top.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.ticker)}</td><td><button class="stocklink" data-home-rank="${i}">${esc(shortName(s.name))}</button></td><td>${fmt(s.score)}</td><td data-home-streak="${esc(s.ticker)}">—</td></tr>`).join('')}</tbody></table></div>`
+    +`<p class="muted" id="homeStreakNote">法人連買讀取中…（僅顯示、不納入總分）</p>`;
+   el.querySelectorAll('[data-home-rank]').forEach(b=>b.onclick=()=>openStock(top[Number(b.dataset.homeRank)]));
+   try{
+    const tickers=top.map(s=>s.ticker);
+    const latest=await db.from('gmi_institutional_daily').select('trade_date').order('trade_date',{ascending:false}).limit(1);
+    if(latest.error)throw latest.error;
+    const d0=latest.data?.[0]?.trade_date;
+    const note=el.querySelector('#homeStreakNote');
+    if(!d0){if(note&&el.isConnected)note.textContent='尚無法人資料（僅顯示、不納入總分）。';return;}
+    const guesses=guessTradingDates(d0,20);
+    let rows=[];
+    for(let off=0;;off+=500){
+     const q=await db.from('gmi_institutional_daily').select('ticker,trade_date,total_net').in('ticker',tickers).in('trade_date',guesses).order('trade_date',{ascending:false}).range(off,off+499);
+     if(q.error)throw q.error;
+     rows.push(...q.data);
+     if(q.data.length<500)break;
+    }
+    if(!el.isConnected)return;
+    const result=computeStreaks(rows,tickers);
+    el.querySelectorAll('[data-home-streak]').forEach(cell=>{
+     const v=result.streaks.get(cell.dataset.homeStreak);
+     if(v==null){cell.textContent='—';return;}
+     if(v>=3){cell.className='pos';cell.innerHTML='<strong>'+v+'</strong>';}
+     else cell.textContent=String(v);
+    });
+    if(note)note.textContent=`法人連買為合計連續買超天數（法人日 ${result.latest||d0}），僅顯示、不納入總分。`;
+   }catch(e){
+    const note=el.querySelector('#homeStreakNote');
+    if(note&&el.isConnected)note.textContent='法人連買讀取失敗，排行不受影響。';
+   }
+  }catch(e){if(el.isConnected)el.textContent='讀取失敗：'+e.message;}
+ })();
+ // 右下：法人資金流向＋買超前5
+ (async()=>{
+  const el=document.getElementById('homeFlow');if(!el)return;
+  try{
+   const [inst,screen]=await Promise.all([instP,screenP]);
+   if(!el.isConnected)return;
+   if(!inst.length){el.textContent='尚無法人資料。';return;}
+   const s=computeSentiment(screen,inst);
+   const screenMap=new Map(screen.map(x=>[x.ticker,x]));
+   const dates=[...new Set(inst.map(r=>r.trade_date).filter(Boolean))].sort().reverse();
+   const topBuy=computeAmtList(inst,dates,screenMap,'total_net',5,'buy').slice(0,5);
+   const row=(label,a)=>`<tr><td>${label}</td><td class="${tone(a.foreign)}">${amt(a.foreign)}</td><td class="${tone(a.trust)}">${amt(a.trust)}</td><td class="${tone(a.dealer)}">${amt(a.dealer)}</td><td class="${tone(a.total)}"><strong>${amt(a.total)}</strong></td></tr>`;
+   el.innerHTML=`<p class="muted">法人最新日 ${esc(s.latestInstDate||'—')}｜近${s.dates5.length}日 ${s.dates5.length?esc(s.dates5[s.dates5.length-1])+' ～ '+esc(s.dates5[0]):'—'}</p>`
+    +`<div class="tablewrap"><table><thead><tr><th>期間</th><th>外資</th><th>投信</th><th>自營</th><th>合計</th></tr></thead><tbody>${row('今日',s.instLatest)}${row('近'+s.dates5.length+'日',s.inst5)}</tbody></table></div>`
+    +`<p class="muted">近${s.dates5.length}日合計買超前5</p>`
+    +`<div class="tablewrap"><table><thead><tr><th>代號</th><th>名稱</th><th>金額</th></tr></thead><tbody>${topBuy.map(x=>{const sc=screenMap.get(x.ticker);return `<tr><td>${esc(x.ticker)}</td><td>${sc?`<button class="stocklink" data-home-amt="${esc(x.ticker)}">${esc(shortName(sc.name))}</button>`:esc(x.ticker)}</td><td class="pos"><strong>${amt(x.amount)}</strong></td></tr>`}).join('')||'<tr><td colspan="3">尚無資料</td></tr>'}</tbody></table></div>`;
+   el.querySelectorAll('[data-home-amt]').forEach(b=>b.onclick=()=>{const sc=screenMap.get(b.dataset.homeAmt);if(sc)openStock({...sc,market_date:sc.trade_date});});
+  }catch(e){if(el.isConnected)el.textContent='讀取失敗：'+e.message;}
+ })();
 }

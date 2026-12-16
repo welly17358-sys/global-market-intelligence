@@ -29,5 +29,26 @@ export function build(articles,companies,stocks,now,old={},marketDate=null){
  rows.sort((a,b)=>b.score-a.score||b.count-a.count||a.name.localeCompare(b.name));const previous=new Map((old.windows?.[days]?.rows||[]).map(r=>[r.name,r.rank]));rows.forEach((r,i)=>{r.rank=i+1;r.change=previous.has(r.name)?previous.get(r.name)-r.rank:null;});windows[days]={rows,start:new Date(start).toISOString(),count:subset.length,insufficient:!news.length||Date.parse(news.at(-1).published_at)>start};}
  return {generated_at:new Date(now).toISOString(),marketDate,oldest:news.at(-1)?.published_at||null,windows};
 }
-async function main(){if(!base||!key)throw Error('Missing Supabase secrets');const now=Date.now();const [articles,companies,stocks,latest,old]=await Promise.all([all(`news_articles?select=id,title,url,source_id,published_at,summary&published_at=gte.${encodeURIComponent(new Date(now-91*86400000).toISOString())}&order=published_at.desc,id.asc`),all('companies?select=ticker,name,market,industry_code&active_common=eq.true&order=ticker'),all('gmi_screen_snapshot?select=ticker,trade_date,generated_at,close,return1,return3,return5,return20,volume_ratio,turnover_proxy&order=ticker'),api('stock_prices?select=trade_date&order=trade_date.desc&limit=1'),api('gmi_theme_snapshot?select=payload&id=eq.1')]);const md=latest[0]?.trade_date;const fresh=stocks.length&&stocks.every(s=>s.trade_date===md&&s.generated_at===stocks[0].generated_at);const payload=build(articles,companies,fresh?stocks:[],now,old[0]?.payload,fresh?md:null);await api('gmi_theme_snapshot?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:1,payload})});console.log(`Themes: scanned=${articles.length}, ranked=${payload.windows[7].rows.length}, market=${payload.marketDate||'unavailable'}`);}
+// V2.23.0 加權指數：證交所官方 OpenAPI FMTQIK（當月每日），失敗保留舊值、不拖垮 themes
+export function parseIndex(rows,oldIndex=null){
+ const list=(rows||[]).map(r=>{
+  const d=String(r?.Date||'').trim();
+  const m=d.match(/^(\d{3})(\d{2})(\d{2})$/);
+  const close=num(r?.TAIEX),change=num(r?.Change);
+  if(!m||close==null||!Number.isFinite(close))return null;
+  return {date:`${Number(m[1])+1911}-${m[2]}-${m[3]}`,close,change:Number.isFinite(change)?change:null,tradeValue:num(r?.TradeValue)};
+ }).filter(Boolean).sort((a,b)=>a.date.localeCompare(b.date));
+ if(!list.length)return oldIndex||null;
+ const last=list[list.length-1];
+ const prev=last.change==null?null:last.close-last.change;
+ return {date:last.date,close:last.close,change:last.change,changePct:prev?last.change/prev*100:null,tradeValue:last.tradeValue,series:list.slice(-20).map(x=>({date:x.date,close:x.close}))};
+}
+async function fetchIndex(oldIndex){
+ try{
+  const r=await fetch('https://openapi.twse.com.tw/v1/exchangeReport/FMTQIK',{headers:{Accept:'application/json'},signal:AbortSignal.timeout(30000)});
+  if(!r.ok)throw Error('FMTQIK '+r.status);
+  return parseIndex(await r.json(),oldIndex);
+ }catch(e){console.log('Index fetch failed, keep previous:',e.message);return oldIndex||null;}
+}
+async function main(){if(!base||!key)throw Error('Missing Supabase secrets');const now=Date.now();const [articles,companies,stocks,latest,old]=await Promise.all([all(`news_articles?select=id,title,url,source_id,published_at,summary&published_at=gte.${encodeURIComponent(new Date(now-91*86400000).toISOString())}&order=published_at.desc,id.asc`),all('companies?select=ticker,name,market,industry_code&active_common=eq.true&order=ticker'),all('gmi_screen_snapshot?select=ticker,trade_date,generated_at,close,return1,return3,return5,return20,volume_ratio,turnover_proxy&order=ticker'),api('stock_prices?select=trade_date&order=trade_date.desc&limit=1'),api('gmi_theme_snapshot?select=payload&id=eq.1')]);const md=latest[0]?.trade_date;const fresh=stocks.length&&stocks.every(s=>s.trade_date===md&&s.generated_at===stocks[0].generated_at);const payload=build(articles,companies,fresh?stocks:[],now,old[0]?.payload,fresh?md:null);payload.index=await fetchIndex(old[0]?.payload?.index||null);await api('gmi_theme_snapshot?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:1,payload})});console.log(`Themes: scanned=${articles.length}, ranked=${payload.windows[7].rows.length}, market=${payload.marketDate||'unavailable'}`);}
 if(process.argv[1]?.endsWith('/themes.mjs'))await main();

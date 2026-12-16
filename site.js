@@ -901,19 +901,29 @@ async function sentView(){
  }catch(e){if(target.isConnected){meta.textContent='讀取失敗';target.textContent='大盤情緒讀取失敗：'+e.message;}}
 }
 
-// V2.23.0 四象限首頁總覽：重用既有 compute 函式與抓取方式，只呈現、不改計算
+// V2.24.0 首頁活潑化呈現輔助（純呈現計算，不改既有 compute 邏輯與資料抓取）
+function livelyClampPct(v){const n=numOrNull(v);return n==null?null:Math.min(100,Math.max(0,n))}
+function gaugeModel(up,total){const u=numOrNull(up),t=numOrNull(total);const pct=u!=null&&t!=null&&t>0?livelyClampPct(100*u/t):null;return {pct,dash:pct==null?0:pct/100*251.33}}
+function breadthWidths(up,flat,down){const u=Math.max(0,numOrNull(up)||0),f=Math.max(0,numOrNull(flat)||0),dn=Math.max(0,numOrNull(down)||0);const t=u+f+dn;return t>0?{up:100*u/t,flat:100*f/t,down:100*dn/t}:{up:0,flat:0,down:0}}
+function heatBarPct(delta,maxAbs){const dv=numOrNull(delta),m=numOrNull(maxAbs);if(dv==null||m==null||m<=0||dv===0)return 0;const w=100*Math.abs(dv)/m;return dv<0?Math.min(25,Math.max(4,w)):Math.min(100,Math.max(4,w))}
+function scoreBarPct(score){return livelyClampPct(score)??0}
+function amtBarPct(amount,max){const a=numOrNull(amount),m=numOrNull(max);if(a==null||m==null||m<=0||a<=0)return 0;return Math.min(100,Math.max(4,100*a/m))}
+function sparkModel(series){const closes=(series||[]).map(x=>posNum(x?.close)).filter(x=>x!=null);if(closes.length<2)return null;const hi=Math.max(...closes),lo=Math.min(...closes),span=hi-lo;const points=closes.map((v,i)=>`${(4+i*312/(closes.length-1)).toFixed(1)},${(span>0?58-(v-lo)*52/span:32).toFixed(1)}`).join(' ');return {points,up:closes[closes.length-1]>=closes[0],count:closes.length}}
+
+// V2.23.0 四象限首頁總覽（V2.24.0 活潑化呈現）：重用既有 compute 函式與抓取方式，只呈現、不改計算
 async function homeView(){
- const card=(id,title,tab)=>`<section class="homecard"><div class="homehead"><h3>${title}</h3><button class="homemore" data-home-tab="${tab}">看全部 →</button></div><div id="${id}">讀取中…</div></section>`;
+ const card=(id,title,tab,dot)=>`<section class="homecard"><div class="homehead"><h3><span class="dot ${dot}"></span>${title}</h3><button class="homemore" data-home-tab="${tab}">看全部 →</button></div><div id="${id}">讀取中…</div></section>`;
  content.innerHTML='<h2>首頁總覽</h2><p class="subnote">四象限摘要，各卡日期分開標示；法人金額為買賣超股數乘最新收盤價估算，非官方公布金額。僅供研究，不構成投資建議。</p><div class="homegrid">'
-  +card('homeSent','加權指數＋大盤情緒','sent')
-  +card('homeThemes','熱門題材','themes')
-  +card('homeRank','潛力股排行','rank')
-  +card('homeFlow','法人資金流向','flow')
+  +card('homeSent','加權指數＋大盤情緒','sent','')
+  +card('homeThemes','熱門題材升溫榜','themes','rose')
+  +card('homeRank','潛力股排行','rank','amber')
+  +card('homeFlow','法人資金流向','flow','mint')
   +'</div>';
  content.querySelectorAll('[data-home-tab]').forEach(b=>b.onclick=()=>show(b.dataset.homeTab));
  const amt=v=>v==null?'—':fmt(v)+' 億';
  const signed=v=>v==null?'—':(v>0?'+':'')+fmt(v);
  const pctText=v=>v==null?'—':fmt(v)+'%';
+ const glow=v=>v==null?'glowflat':Number(v)>0?'glowpos':Number(v)<0?'glowneg':'glowflat';
  // 共用抓取：題材快照（含指數）、法人近5日、全市場快照；各卡獨立 catch，互不拖垮
  const themeP=themeData();
  const instP=fetchThemeInst();
@@ -927,13 +937,18 @@ async function homeView(){
    const idx=p?.index;
    const snapDate=screen.reduce((a,x)=>x.trade_date&&(!a||x.trade_date>a)?x.trade_date:a,null);
    const s=computeSentiment(screen,inst);
-   const bar=`<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:#1e3a5c;margin:8px 0" role="img" aria-label="上漲 ${s.up} 檔、下跌 ${s.down} 檔、平盤或缺值 ${s.flat} 檔"><div style="width:${s.upPct||0}%;background:${K_UP}"></div><div style="width:${s.flatPct||0}%;background:#47617f"></div><div style="width:${s.downPct||0}%;background:${K_DOWN}"></div></div>`;
-   const idxHtml=idx?`<p class="muted">加權指數（${esc(idx.date||'—')}，證交所官方）</p><div class="homebig ${tone(idx.change)}">${fmt(idx.close)}</div><p class="${tone(idx.change)}"><strong>${signed(idx.change)}（${signed(idx.changePct)}%）</strong></p>`
+   const g=gaugeModel(s.up,s.total);
+   const gauge=`<div class="gauge" role="img" aria-label="上漲家數占比 ${g.pct==null?'—':fmt(g.pct)}%，上漲 ${s.up} 檔、共 ${s.total} 檔"><svg viewBox="0 0 200 112"><defs><linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs><path d="M20 102 A80 80 0 0 1 180 102" fill="none" stroke="#1c3555" stroke-width="17" stroke-linecap="round"/><path d="M20 102 A80 80 0 0 1 180 102" fill="none" stroke="url(#gaugeGrad)" stroke-width="17" stroke-linecap="round" stroke-dasharray="${g.dash.toFixed(2)} 251.33" style="filter:drop-shadow(0 0 7px #22d3ee99)"/></svg><div class="gaugenum">${g.pct==null?'—':fmt(g.pct)}</div></div><p class="gaugelabel">上漲家數占比 %（上漲 ${fmt(s.up)} / 共 ${fmt(s.total)} 檔）</p>`;
+   const bw=breadthWidths(s.up,s.flat,s.down);
+   const bar=`<div class="breadth" role="img" aria-label="上漲 ${s.up} 檔、平盤或缺值 ${s.flat} 檔、下跌 ${s.down} 檔"><div class="bup" style="width:${bw.up}%"></div><div class="bflat" style="width:${bw.flat}%"></div><div class="bdown" style="width:${bw.down}%"></div></div><div class="breadthlabels"><span class="pos">上漲 ${fmt(s.up)} 家</span><span class="flat">平盤 ${fmt(s.flat)}</span><span class="neg">下跌 ${fmt(s.down)} 家</span></div>`;
+   const spark=sparkModel(idx?.series);
+   const sparkHtml=spark?`<svg class="spark" viewBox="0 0 320 64" preserveAspectRatio="none" role="img" aria-label="加權指數近 ${spark.count} 筆走勢"><polyline points="${spark.points}" fill="none" stroke="${spark.up?K_UP:K_DOWN}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" style="filter:drop-shadow(0 0 5px ${spark.up?'#ff5a6e99':'#2ee6a899'})"/></svg>`:'';
+   const arrow=idx&&Number(idx.change)>0?'▲':idx&&Number(idx.change)<0?'▼':'';
+   const idxHtml=idx?`<div class="idxrow"><span class="idxlabel">加權指數</span><span class="idxbig ${glow(idx.change)}">${fmt(idx.close)}</span><span class="idxchg ${glow(idx.change)}">${arrow} ${signed(idx.changePct)}%</span></div><p class="muted">${esc(idx.date||'—')} 收盤（證交所官方）｜漲跌 ${signed(idx.change)} 點</p>${sparkHtml}`
     :'<p class="muted">加權指數待下次更新（Market data sync 跑過後顯示）。</p>';
-   el.innerHTML=idxHtml
-    +`<p class="muted">大盤情緒（行情日 ${esc(snapDate||'—')}｜法人日 ${esc(s.latestInstDate||'—')}）</p>${bar}`
-    +`<div class="detailstats"><div>上漲<br><strong class="pos">${fmt(s.up)} 檔（${pctText(s.upPct)}）</strong></div><div>下跌<br><strong class="neg">${fmt(s.down)} 檔（${pctText(s.downPct)}）</strong></div><div>站上 MA20<br><strong>${fmt(s.aboveMa20)} / ${fmt(s.hasMa20)}（${pctText(s.aboveMa20Pct)}）</strong></div></div>`
-    +`<p>法人今日合計 <strong class="${tone(s.instLatest.total)}">${amt(s.instLatest.total)}</strong>｜近${s.dates5.length}日合計 <strong class="${tone(s.inst5.total)}">${amt(s.inst5.total)}</strong></p>`;
+   el.innerHTML=gauge+idxHtml
+    +`<p class="muted">行情日 ${esc(snapDate||'—')}｜法人日 ${esc(s.latestInstDate||'—')}</p>${bar}`
+    +`<div class="detailstats"><div>站上 MA20<br><strong>${fmt(s.aboveMa20)} / ${fmt(s.hasMa20)}（${pctText(s.aboveMa20Pct)}）</strong></div><div>法人今日合計<br><strong class="${tone(s.instLatest.total)}">${amt(s.instLatest.total)}</strong></div><div>法人近${s.dates5.length}日合計<br><strong class="${tone(s.inst5.total)}">${amt(s.inst5.total)}</strong></div></div>`;
   }catch(e){if(el.isConnected)el.textContent='讀取失敗：'+e.message;}
  })();
  // 右上：熱門題材升溫榜＋法人近5日金額
@@ -946,11 +961,12 @@ async function homeView(){
    const rows7=p.windows?.[7]?.rows||[],rows30=p.windows?.[30]?.rows||[];
    if(!rows7.length||!rows30.length){el.textContent='尚無足夠題材資料。';return;}
    const heating=computeHeatChange(rows7,rows30).filter(x=>x.delta!=null).slice(0,5);
+   const maxAbs=Math.max(0,...heating.map(x=>Math.abs(x.delta)));
    let flowByName=new Map(),flowNote='法人近5日金額讀取中…';
    const draw=()=>{
     if(!el.isConnected)return;
-    el.innerHTML=`<p class="muted">升溫榜（近7日－近30日熱度變化）｜行情日 ${esc(p.marketDate||'—')}</p>`
-     +`<div class="tablewrap"><table><thead><tr><th>題材</th><th>變化</th><th>法人近5日</th></tr></thead><tbody>${heating.map(x=>{const f=flowByName.get(x.name);return `<tr><td>${esc(x.name)} <span class="muted">${x.industry?'官方產業':'自訂'}</span></td><td class="${tone(x.delta)}"><strong>${signed(x.delta)}</strong></td><td class="${tone(f)}">${amt(f)}</td></tr>`}).join('')||'<tr><td colspan="3">尚無資料</td></tr>'}</tbody></table></div>`
+    el.innerHTML=`<p class="muted">近7日 vs 近30日熱度變化｜行情日 ${esc(p.marketDate||'—')}</p>`
+     +`<div class="ranklist">${heating.map((x,i)=>{const f=flowByName.get(x.name);const rd=x.rankDelta;return `<div class="rankrow"><div class="rankcircle${i===0?' top':''}">${i+1}</div><div class="rankmain"><div class="rankname">${esc(x.name)}</div><div class="heatbar"><div class="heatfill${x.delta<0?' neg':''}" style="width:${heatBarPct(x.delta,maxAbs)}%"></div></div><div class="rankmeta">${x.industry?'官方產業':'自訂題材'}｜法人近5日 <span class="${tone(f)}">${amt(f)}</span></div></div><div class="rankval"><div class="big ${glow(x.delta)}">${signed(x.delta)}</div><div class="small">名次 ${rd==null?'—':rd>0?'▲'+rd:rd<0?'▼'+Math.abs(rd):'—'}</div></div></div>`}).join('')||'<p>尚無資料</p>'}</div>`
      +`<p class="muted">${esc(flowNote)}</p>`;
    };
    draw();
@@ -976,7 +992,7 @@ async function homeView(){
    if(!p?.rows?.length){el.textContent='尚無排行快照，請執行 Market data sync。';return;}
    const top=p.rows.slice(0,5);
    el.innerHTML=`<p class="muted">行情日 ${esc(p.trade_date||'—')}｜符合 ${fmt(p.eligible)} / ${fmt(p.screened)} 檔</p>`
-    +`<div class="tablewrap"><table><thead><tr><th>排名</th><th>代號</th><th>名稱</th><th>總分</th><th>法人連買</th></tr></thead><tbody>${top.map((s,i)=>`<tr><td>${i+1}</td><td>${esc(s.ticker)}</td><td><button class="stocklink" data-home-rank="${i}">${esc(shortName(s.name))}</button></td><td>${fmt(s.score)}</td><td data-home-streak="${esc(s.ticker)}">—</td></tr>`).join('')}</tbody></table></div>`
+    +`<div class="ranklist">${top.map((s,i)=>`<div class="rankrow"><div class="rankcircle${i===0?' top':''}">${i+1}</div><div class="rankmain"><div class="rankname"><button class="stocklink" data-home-rank="${i}">${esc(shortName(s.name))}</button> <span class="muted">${esc(s.ticker)}</span></div><div class="scorebar"><div class="scorefill" style="width:${scoreBarPct(s.score)}%"></div></div><div class="rankmeta">法人連買 <span data-home-streak="${esc(s.ticker)}">讀取中…</span></div></div><div class="rankval"><div class="big" style="color:var(--accent);text-shadow:0 0 12px #22d3ee88">${fmt(s.score)}</div><div class="small">總分</div></div></div>`).join('')}</div>`
     +`<p class="muted" id="homeStreakNote">法人連買讀取中…（僅顯示、不納入總分）</p>`;
    el.querySelectorAll('[data-home-rank]').forEach(b=>b.onclick=()=>openStock(top[Number(b.dataset.homeRank)]));
    try{
@@ -999,8 +1015,7 @@ async function homeView(){
     el.querySelectorAll('[data-home-streak]').forEach(cell=>{
      const v=result.streaks.get(cell.dataset.homeStreak);
      if(v==null){cell.textContent='—';return;}
-     if(v>=3){cell.className='pos';cell.innerHTML='<strong>'+v+'</strong>';}
-     else cell.textContent=String(v);
+     cell.innerHTML=v>=3?`<span class="badge">連買 ${v} 天</span>`:`<span class="badge dim">${v} 天</span>`;
     });
     if(note)note.textContent=`法人連買為合計連續買超天數（法人日 ${result.latest||d0}），僅顯示、不納入總分。`;
    }catch(e){
@@ -1020,11 +1035,12 @@ async function homeView(){
    const screenMap=new Map(screen.map(x=>[x.ticker,x]));
    const dates=[...new Set(inst.map(r=>r.trade_date).filter(Boolean))].sort().reverse();
    const topBuy=computeAmtList(inst,dates,screenMap,'total_net',5,'buy').slice(0,5);
-   const row=(label,a)=>`<tr><td>${label}</td><td class="${tone(a.foreign)}">${amt(a.foreign)}</td><td class="${tone(a.trust)}">${amt(a.trust)}</td><td class="${tone(a.dealer)}">${amt(a.dealer)}</td><td class="${tone(a.total)}"><strong>${amt(a.total)}</strong></td></tr>`;
-   el.innerHTML=`<p class="muted">法人最新日 ${esc(s.latestInstDate||'—')}｜近${s.dates5.length}日 ${s.dates5.length?esc(s.dates5[s.dates5.length-1])+' ～ '+esc(s.dates5[0]):'—'}</p>`
-    +`<div class="tablewrap"><table><thead><tr><th>期間</th><th>外資</th><th>投信</th><th>自營</th><th>合計</th></tr></thead><tbody>${row('今日',s.instLatest)}${row('近'+s.dates5.length+'日',s.inst5)}</tbody></table></div>`
+   const maxAmt=Math.max(0,...topBuy.map(x=>numOrNull(x.amount)||0));
+   const cell=(label,k)=>`<div class="flowcell"><div class="flabel">${label}</div><div class="flowbig ${glow(s.instLatest[k])}">${amt(s.instLatest[k])}</div><div class="fsub">近${s.dates5.length}日 <span class="${tone(s.inst5[k])}">${amt(s.inst5[k])}</span></div></div>`;
+   el.innerHTML=`<p class="muted">今日買賣超估算金額｜法人最新日 ${esc(s.latestInstDate||'—')}｜近${s.dates5.length}日 ${s.dates5.length?esc(s.dates5[s.dates5.length-1])+' ～ '+esc(s.dates5[0]):'—'}</p>`
+    +`<div class="flowgrid">${cell('外資','foreign')}${cell('投信','trust')}${cell('自營商','dealer')}${cell('合計','total')}</div>`
     +`<p class="muted">近${s.dates5.length}日合計買超前5</p>`
-    +`<div class="tablewrap"><table><thead><tr><th>代號</th><th>名稱</th><th>金額</th></tr></thead><tbody>${topBuy.map(x=>{const sc=screenMap.get(x.ticker);return `<tr><td>${esc(x.ticker)}</td><td>${sc?`<button class="stocklink" data-home-amt="${esc(x.ticker)}">${esc(shortName(sc.name))}</button>`:esc(x.ticker)}</td><td class="pos"><strong>${amt(x.amount)}</strong></td></tr>`}).join('')||'<tr><td colspan="3">尚無資料</td></tr>'}</tbody></table></div>`;
+    +`<div class="ranklist">${topBuy.map((x,i)=>{const sc=screenMap.get(x.ticker);return `<div class="rankrow"><div class="rankcircle${i===0?' top':''}">${i+1}</div><div class="rankmain"><div class="rankname">${sc?`<button class="stocklink" data-home-amt="${esc(x.ticker)}">${esc(shortName(sc.name))}</button>`:esc(x.ticker)} <span class="muted">${esc(x.ticker)}</span></div><div class="amtbar"><div class="amtfill" style="width:${amtBarPct(x.amount,maxAmt)}%"></div></div></div><div class="rankval"><div class="big glowpos">${amt(x.amount)}</div></div></div>`}).join('')||'<p>尚無資料</p>'}</div>`;
    el.querySelectorAll('[data-home-amt]').forEach(b=>b.onclick=()=>{const sc=screenMap.get(b.dataset.homeAmt);if(sc)openStock({...sc,market_date:sc.trade_date});});
   }catch(e){if(el.isConnected)el.textContent='讀取失敗：'+e.message;}
  })();

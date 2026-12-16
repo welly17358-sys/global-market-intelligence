@@ -1,55 +1,122 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Global Market Intelligence</title><style>
-:root{--bg:#070d1a;--bg2:#0b1424;--card:#0e1a2e;--card2:#12233d;--line:#1e3a5c;--text:#e6f1ff;--muted:#8fb0d0;--accent:#22d3ee;--accent2:#38bdf8;--up:#ff5a5a;--down:#2ee6a8;--flat:#8fb0d0;font-family:system-ui,"Noto Sans TC",sans-serif;color:var(--text);background:var(--bg);color-scheme:dark}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 420px at 85% -80px,#123a66 0,transparent 60%),radial-gradient(700px 380px at -10% 0,#0a2e4a 0,transparent 55%),var(--bg);min-height:100vh}
-header{background:linear-gradient(120deg,#0a1830,#0d2b4d 55%,#083344);color:#fff;padding:28px max(20px,calc((100vw - 1500px)/2));border-bottom:1px solid var(--line);box-shadow:0 0 24px #22d3ee33}
-header h1{margin:0 0 8px;font-size:26px;letter-spacing:.5px;text-shadow:0 0 14px #22d3ee88}
-header p{margin:0;color:#b9d9f2}
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Global Market Intelligence</title><style>:root{--bg:#060c18;--bg2:#0a1526;--card:#0d1a2f;--card2:#13263f;--line:#21456e;--text:#eaf4ff;--muted:#93b4d4;--accent:#22d3ee;--accent2:#38bdf8;--up:#ff5a6e;--down:#2ee6a8;--flat:#93b4d4;--lime:#a3e635;--amber:#fbbf24;font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text);background:var(--bg);color-scheme:dark;font-size:17px}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1000px 460px at 88% -90px,#16406e 0,transparent 60%),radial-gradient(760px 420px at -12% 0,#0a3550 0,transparent 55%),radial-gradient(600px 300px at 50% 110%,#10294a 0,transparent 60%),var(--bg);min-height:100vh;font-size:1rem;line-height:1.55;letter-spacing:.02em}
+header{background:linear-gradient(120deg,#0a1830,#0e2f52 55%,#083a4a);color:#fff;padding:30px max(20px,calc((100vw - 1500px)/2));border-bottom:1px solid var(--line);box-shadow:0 0 30px #22d3ee33}
+header h1{margin:0 0 8px;font-size:2rem;font-weight:800;letter-spacing:.04em;text-shadow:0 0 18px #22d3ee99}
+header p{margin:0;color:#bfe0f7;font-size:1.02rem;font-weight:600;letter-spacing:.05em}
 main{max-width:1500px;margin:auto;padding:22px 18px;min-width:0}
+h2{font-size:1.65rem;font-weight:800;letter-spacing:.04em;margin:.2em 0 .5em;text-shadow:0 0 12px #22d3ee55}
+h3{font-size:1.22rem;font-weight:800;letter-spacing:.03em;margin:1em 0 .45em}
+h4{font-size:1.05rem;font-weight:700}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-.stat,.panel{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 0 0 1px #22d3ee14,0 8px 24px #0006}
-.stat strong{display:block;font-size:23px;margin-top:6px;color:var(--accent);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-shadow:0 0 10px #22d3ee66}
+.stat,.panel{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 0 0 1px #22d3ee1f,0 10px 28px #0007}
+.stat{font-weight:700}
+.stat strong{display:block;font-size:1.55rem;margin-top:6px;color:var(--accent);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-shadow:0 0 12px #22d3ee88}
 .panel{margin-bottom:14px;min-width:0}
-.muted{color:var(--muted);font-size:13px}
-.subnote{font-size:13px;color:var(--muted);margin:12px 0}
-.notice{padding:12px;border-radius:10px;background:#2a2110;color:#ffd98a;border:1px solid #6b5518;margin:12px 0}
-.tabs{display:flex;gap:8px;margin:24px 0;flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
-.tabs button{flex:0 0 auto;white-space:nowrap}.modetabs{margin:0 0 16px}
-button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;padding:10px 15px;cursor:pointer;transition:box-shadow .15s,border-color .15s}
-button:hover{border-color:var(--accent);box-shadow:0 0 10px #22d3ee55}
-button.active{background:linear-gradient(120deg,#0e7490,#0369a1);color:#fff;border-color:var(--accent);box-shadow:0 0 14px #22d3ee88}
-button:disabled{opacity:.45;cursor:default;box-shadow:none}
+.muted{color:var(--muted);font-size:.88rem}
+.subnote{font-size:.9rem;color:var(--muted);margin:12px 0}
+.notice{padding:12px 16px;border-radius:14px;background:#2a2110;color:#ffd98a;border:1px solid #6b5518;margin:12px 0;font-weight:600}
+.tabs{display:flex;gap:9px;margin:24px 0;flex-wrap:nowrap;overflow-x:auto;padding:4px 2px 10px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.tabs button{flex:0 0 auto;white-space:nowrap;padding:11px 20px;font-size:1.02rem}
+.modetabs{margin:0 0 16px}
+button{border:1px solid var(--line);background:linear-gradient(160deg,#12263f,#0d1c31);color:var(--text);border-radius:999px;padding:10px 17px;cursor:pointer;font:inherit;font-weight:700;letter-spacing:.03em;transition:box-shadow .15s,border-color .15s,transform .15s}
+button:hover{border-color:var(--accent);box-shadow:0 0 14px #22d3ee66;transform:translateY(-1px)}
+button.active{background:linear-gradient(120deg,#0891b2,#0284c7);color:#fff;border-color:var(--accent);box-shadow:0 0 18px #22d3eeaa,inset 0 0 12px #ffffff33}
+button:disabled{opacity:.45;cursor:default;box-shadow:none;transform:none}
 .item{border-bottom:1px solid var(--line);padding:14px 0}.item:last-child{border:0}
-.item a{color:var(--accent2);text-decoration:none;font-weight:600}
+.item a{color:var(--accent2);text-decoration:none;font-weight:700}
 .item small{display:block;margin-top:6px;color:var(--muted)}
 a{color:var(--accent2)}
-input,select{padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg2);color:var(--text)}
+input,select{padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--text);font:inherit;font-weight:600}
 input{width:100%;max-width:340px}
-input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
+input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px;box-shadow:0 0 12px #22d3ee55}
 .tablewrap{margin:12px 0;max-width:100%;overflow:auto}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans TC",monospace}
-th{font-size:13px;color:var(--muted);background:#0c1c33;position:sticky;top:0}
-tbody tr:hover{background:#14304f66}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"PingFang TC","Microsoft JhengHei","Noto Sans TC",monospace}
+th{font-size:.86rem;font-weight:800;letter-spacing:.05em;color:#a9c8e4;background:#0c1e36;position:sticky;top:0}
+td{font-size:.98rem}
+tbody tr{transition:background .12s}
+tbody tr:hover{background:#17365c80}
 .pos{color:var(--up)}.neg{color:var(--down)}.flat{color:var(--flat)}
-.stocklink{border:0;padding:0;color:var(--accent2);background:none;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;box-shadow:none}
-.stocklink:hover{text-decoration:underline;box-shadow:none}
+.stocklink{border:0;padding:0;color:var(--accent2);background:none;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800;box-shadow:none}
+.stocklink:hover{text-decoration:underline;box-shadow:none;transform:none}
 #stockTable table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0}
-#stockTable th,#stockTable td{white-space:nowrap;text-align:right;min-width:86px}
-#stockTable th:first-child,#stockTable td:first-child{position:sticky;left:0;min-width:76px;width:76px;max-width:76px;background:var(--card);z-index:2;text-align:left}
-#stockTable th:nth-child(2),#stockTable td:nth-child(2){position:sticky;left:76px;width:150px;min-width:150px;max-width:150px;background:var(--card);z-index:2;text-align:left;box-shadow:3px 0 8px #000a}
-dialog{width:min(900px,95vw);max-height:90vh;overflow:auto;border:1px solid var(--accent);border-radius:16px;padding:20px;background:var(--card);color:var(--text);box-shadow:0 0 32px #22d3ee44}
+#stockTable th,#stockTable td{white-space:nowrap;text-align:right;min-width:90px}
+#stockTable th:first-child,#stockTable td:first-child{position:sticky;left:0;min-width:78px;width:78px;max-width:78px;background:var(--card);z-index:2;text-align:left}
+#stockTable th:nth-child(2),#stockTable td:nth-child(2){position:sticky;left:78px;width:156px;min-width:156px;max-width:156px;background:var(--card);z-index:2;text-align:left;box-shadow:3px 0 8px #000a}
+dialog{width:min(920px,95vw);max-height:90vh;overflow:auto;border:1px solid var(--accent);border-radius:20px;padding:22px;background:linear-gradient(165deg,var(--card2),var(--card));color:var(--text);box-shadow:0 0 40px #22d3ee55}
 dialog::backdrop{background:#02060fd9}
-.detailstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0}
-.detailstats div{padding:10px;background:var(--bg2);border:1px solid var(--line);border-radius:10px}
-.detailstats strong{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--accent)}
+.detailhead h2{font-size:1.8rem;margin:0}
+.detailstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:9px;margin:12px 0}
+.detailstats div{padding:11px 12px;background:var(--bg2);border:1px solid var(--line);border-radius:14px;font-weight:600;color:var(--muted);font-size:.9rem}
+.detailstats strong{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--accent);font-size:1.12rem;text-shadow:0 0 9px #22d3ee66}
+.detailstats strong.pos{color:var(--up);text-shadow:0 0 9px #ff5a6e66}
+.detailstats strong.neg{color:var(--down);text-shadow:0 0 9px #2ee6a866}
 .chart{margin:12px 0}.chart svg{width:100%;height:auto;display:block}
 .chart svg text,dialog svg text{fill:var(--muted)}
 .detailhead{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.screenfilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:15px 0}
-.screenfilters label{display:block;font-size:13px;color:var(--muted)}
-.screenfilters select{width:100%}
-.screenchecks{display:flex;flex-wrap:wrap;gap:15px}.screenchecks input{width:auto}
+.screenfilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:12px;margin:15px 0}
+.screenfilters label{display:block;font-size:.88rem;font-weight:700;color:var(--muted)}
+.screenfilters select{width:100%;margin-top:5px}
+.screenchecks{display:flex;flex-wrap:wrap;gap:15px;font-weight:600}.screenchecks input{width:auto}
 #screenResults td,#screenResults th{white-space:nowrap}
-summary{cursor:pointer}
-.homegrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.homecard{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;box-shadow:0 0 0 1px #22d3ee14,0 8px 24px #0006}.homecard h3{margin:0;font-size:17px}.homehead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.homemore{flex:0 0 auto;padding:6px 12px;font-size:13px}.homebig{font-size:30px;font-weight:700;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.homecard table th,.homecard table td{padding:7px 6px}@media(max-width:820px){.homegrid{grid-template-columns:1fr}}@media(max-width:650px){.stats{grid-template-columns:1fr}header h1{font-size:21px}main{padding:12px}.panel{padding:12px}#stockTable th:nth-child(2),#stockTable td:nth-child(2){width:100px;min-width:100px;max-width:100px}.stocklink{max-width:80px}}
-</style></head><body><header><h1>Global Market Intelligence</h1><p>全球金融情報 × 台股資料分析｜V2.23.0｜首頁總覽</p></header><main><div id="notice" class="notice">讀取中…</div><button id="reloadData" type="button">重新讀取 Supabase 資料</button><nav class="tabs"><button class="active" data-tab="home">總覽</button><button data-tab="news">每日情報</button><button data-tab="stocks">台股行情</button><button data-tab="screen">股票篩選</button><button data-tab="themes">熱門題材</button><button data-tab="rank">潛力股排行</button><button data-tab="flow">法人動向</button><button data-tab="combo">組合篩選</button><button data-tab="sent">大盤情緒</button><button data-tab="verify">策略驗證</button><button data-tab="status">資料更新</button></nav><section class="panel"><div id="content">讀取中…</div></section><p class="muted">新聞與行情僅供研究，不構成投資建議。資料可能延遲；請以原始來源為準。</p></main><script src="config.js"></script><script type="module" src="site.js"></script></body></html>
+summary{cursor:pointer;font-weight:700}
+/* V2.24.0 首頁四卡活潑化 */
+.homegrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.homecard{background:linear-gradient(160deg,#142a47,#0c1a2f 70%);border:1px solid #26507e;border-radius:22px;padding:20px 22px;min-width:0;box-shadow:0 0 0 1px #22d3ee26,0 0 22px #22d3ee1a,0 12px 30px #0008;transition:border-color .15s,box-shadow .15s}
+.homecard:hover{border-color:#38bdf8;box-shadow:0 0 0 1px #38bdf866,0 0 30px #22d3ee33,0 12px 30px #0008}
+.homecard h3{margin:0;font-size:1.38rem;font-weight:800;letter-spacing:.04em;display:flex;align-items:center;gap:10px}
+.dot{flex:0 0 auto;width:13px;height:13px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.dot.rose{background:#fb4d6d;box-shadow:0 0 12px #fb4d6d}
+.dot.amber{background:var(--amber);box-shadow:0 0 12px var(--amber)}
+.dot.mint{background:var(--down);box-shadow:0 0 12px var(--down)}
+.homehead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+.homemore{flex:0 0 auto;padding:7px 14px;font-size:.9rem}
+.homebig{font-size:2.1rem;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.01em}
+.homecard table th,.homecard table td{padding:7px 6px}
+.gauge{position:relative;width:min(260px,80%);margin:2px auto 0;text-align:center}
+.gauge svg{width:100%;height:auto;display:block;overflow:visible}
+.gaugenum{position:absolute;left:0;right:0;bottom:16%;font-size:2.7rem;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;line-height:1;color:#fff;text-shadow:0 0 16px #22d3ee99}
+.gaugelabel{text-align:center;color:var(--muted);font-weight:700;font-size:.95rem;margin-top:-6px}
+.idxrow{display:flex;align-items:baseline;flex-wrap:wrap;gap:10px;margin-top:14px}
+.idxlabel{font-size:1.25rem;font-weight:800;letter-spacing:.04em}
+.idxbig{font-size:2rem;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;line-height:1.1}
+.idxchg{font-size:1.45rem;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.glowpos{color:var(--up);text-shadow:0 0 14px #ff5a6e99}
+.glowneg{color:var(--down);text-shadow:0 0 14px #2ee6a899}
+.glowflat{color:var(--flat)}
+.spark{width:100%;height:58px;display:block;margin-top:6px}
+.breadth{display:flex;height:17px;border-radius:999px;overflow:hidden;background:#1c3555;margin:14px 0 7px;box-shadow:inset 0 0 0 1px #ffffff14,0 0 14px #22d3ee22}
+.breadth .bup{background:linear-gradient(90deg,#fb7185,#f43f5e)}
+.breadth .bflat{background:linear-gradient(90deg,#a3e635,#facc15)}
+.breadth .bdown{background:linear-gradient(90deg,#34d399,#2ee6a8)}
+.breadthlabels{display:flex;justify-content:space-between;gap:8px;font-weight:800;font-size:.98rem;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"PingFang TC","Microsoft JhengHei",monospace}
+.ranklist{display:flex;flex-direction:column}
+.rankrow{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 2px;border-bottom:1px dashed #26507e88}
+.rankrow:last-child{border-bottom:0}
+.rankcircle{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#17365c;color:var(--accent);font-weight:800;font-size:1.08rem;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;box-shadow:inset 0 0 0 1px #38bdf855,0 0 10px #22d3ee33}
+.rankcircle.top{background:linear-gradient(140deg,#0e7490,#0369a1);color:#fff;box-shadow:0 0 16px #22d3ee88}
+.rankmain{min-width:0}
+.rankname{font-size:1.18rem;font-weight:800;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rankname .stocklink{font-size:1.18rem;max-width:100%}
+.rankmeta{color:var(--muted);font-size:.86rem;font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rankval{text-align:right;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.rankval .big{font-size:1.32rem;font-weight:800}
+.rankval .small{color:var(--muted);font-size:.85rem;font-weight:700;margin-top:2px}
+.heatbar{height:11px;border-radius:999px;background:#1c3555;margin-top:8px;overflow:hidden}
+.heatfill{height:100%;border-radius:999px;background:linear-gradient(90deg,#a3e635,#facc15 45%,#fb923c 72%,#fb4d6d);box-shadow:0 0 10px #fb923c66}
+.heatfill.neg{background:linear-gradient(90deg,#34d399,#2ee6a8);box-shadow:0 0 10px #2ee6a866}
+.scorebar{height:11px;border-radius:999px;background:#1c3555;margin-top:8px;overflow:hidden}
+.scorefill{height:100%;border-radius:999px;background:linear-gradient(90deg,#22d3ee,#38bdf8 55%,#818cf8);box-shadow:0 0 10px #38bdf866}
+.amtbar{height:11px;border-radius:999px;background:#1c3555;margin-top:8px;overflow:hidden}
+.amtfill{height:100%;border-radius:999px;background:linear-gradient(90deg,#facc15,#fb923c 60%,#fb4d6d);box-shadow:0 0 10px #fb923c66}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;background:#3b1220;color:#ff8fa0;border:1px solid #fb4d6d88;font-weight:800;font-size:.86rem;box-shadow:0 0 10px #fb4d6d44}
+.badge.dim{background:#12263f;color:var(--muted);border-color:var(--line);box-shadow:none}
+.flowgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:6px 0 4px}
+.flowcell{background:#0a1a30;border:1px solid var(--line);border-radius:16px;padding:12px 10px;text-align:center}
+.flowcell .flabel{color:var(--muted);font-weight:800;font-size:.92rem;letter-spacing:.06em}
+.flowbig{font-size:1.42rem;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;line-height:1.25;margin-top:3px;white-space:nowrap}
+.flowcell .fsub{color:var(--muted);font-size:.84rem;font-weight:700;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}
+@media(max-width:820px){.homegrid{grid-template-columns:1fr}}
+@media(max-width:650px){:root{font-size:16px}.stats{grid-template-columns:1fr}header{padding:22px 16px}header h1{font-size:1.45rem}main{padding:12px}.panel{padding:14px;border-radius:16px}.homecard{padding:16px;border-radius:18px}.homecard h3{font-size:1.22rem}.idxbig{font-size:1.65rem}.idxchg{font-size:1.2rem}.gaugenum{font-size:2.3rem}.flowgrid{grid-template-columns:repeat(2,1fr)}.flowbig{font-size:1.3rem}.rankname,.rankname .stocklink{font-size:1.08rem}#stockTable th:nth-child(2),#stockTable td:nth-child(2){width:104px;min-width:104px;max-width:104px}.stocklink{max-width:88px}}
+</style></head><body><header><h1>Global Market Intelligence</h1><p>全球金融情報 × 台股資料分析｜V2.24.0｜活潑介面</p></header><main><div id="notice" class="notice">讀取中…</div><button id="reloadData" type="button">重新讀取 Supabase 資料</button><nav class="tabs"><button class="active" data-tab="home">總覽</button><button data-tab="news">每日情報</button><button data-tab="stocks">台股行情</button><button data-tab="screen">股票篩選</button><button data-tab="themes">熱門題材</button><button data-tab="rank">潛力股排行</button><button data-tab="flow">法人動向</button><button data-tab="combo">組合篩選</button><button data-tab="sent">大盤情緒</button><button data-tab="verify">策略驗證</button><button data-tab="status">資料更新</button></nav><section class="panel"><div id="content">讀取中…</div></section><p class="muted">新聞與行情僅供研究，不構成投資建議。資料可能延遲；請以原始來源為準。</p></main><script src="config.js"></script><script type="module" src="site.js"></script></body></html>

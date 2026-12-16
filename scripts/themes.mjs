@@ -50,5 +50,90 @@ async function fetchIndex(oldIndex){
   return parseIndex(await r.json(),oldIndex);
  }catch(e){console.log('Index fetch failed, keep previous:',e.message);return oldIndex||null;}
 }
-async function main(){if(!base||!key)throw Error('Missing Supabase secrets');const now=Date.now();const [articles,companies,stocks,latest,old]=await Promise.all([all(`news_articles?select=id,title,url,source_id,published_at,summary&published_at=gte.${encodeURIComponent(new Date(now-91*86400000).toISOString())}&order=published_at.desc,id.asc`),all('companies?select=ticker,name,market,industry_code&active_common=eq.true&order=ticker'),all('gmi_screen_snapshot?select=ticker,trade_date,generated_at,close,return1,return3,return5,return20,volume_ratio,turnover_proxy&order=ticker'),api('stock_prices?select=trade_date&order=trade_date.desc&limit=1'),api('gmi_theme_snapshot?select=payload&id=eq.1')]);const md=latest[0]?.trade_date;const fresh=stocks.length&&stocks.every(s=>s.trade_date===md&&s.generated_at===stocks[0].generated_at);const payload=build(articles,companies,fresh?stocks:[],now,old[0]?.payload,fresh?md:null);payload.index=await fetchIndex(old[0]?.payload?.index||null);await api('gmi_theme_snapshot?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:1,payload})});console.log(`Themes: scanned=${articles.length}, ranked=${payload.windows[7].rows.length}, market=${payload.marketDate||'unavailable'}`);}
+
+// V2.25.0 法人官方金額：上市證交所 BFI82U＋上櫃櫃買三大法人買賣金額彙總，單位億元；失敗保留舊值、不拖垮 themes
+const amtNum=v=>{const s=String(v??'').replaceAll(',','').replace(/元$/,'').trim();if(!/^[-+]?\d+(\.\d+)?$/.test(s))return null;const n=Number(s);return Number.isFinite(n)?n:null;};
+const toYi=v=>v==null?null:Math.round(v/1e6)/100; // 元 -> 億元，兩位小數
+function sumUnits(rows){
+ // rows: [單位名稱, 買賣差額(元)]；自營=自行+避險，外資不含外資自營商，合計優先官方合計列
+ let foreign=null,trust=null,dealerSelf=null,dealerHedge=null,dealer=null,total=null;
+ for(const [nameRaw,netRaw] of rows){
+  const name=String(nameRaw||'').replace(/[\s　]/g,'');
+  const net=amtNum(netRaw);if(net==null)continue;
+  if(name.startsWith('外資自營商'))continue;
+  else if(name.includes('外資')||name.includes('外陸資'))foreign=net;
+  else if(name.includes('投信'))trust=net;
+  else if(name.includes('自營商')&&name.includes('自行'))dealerSelf=net;
+  else if(name.includes('自營商')&&name.includes('避險'))dealerHedge=net;
+  else if(name.includes('自營商'))dealer=net;
+  else if(name.includes('合計'))total=net;
+ }
+ if(dealer==null&&(dealerSelf!=null||dealerHedge!=null))dealer=(dealerSelf||0)+(dealerHedge||0);
+ if(foreign==null||trust==null||dealer==null)return null;
+ if(total==null)total=foreign+trust+dealer;
+ return {foreign:toYi(foreign),trust:toYi(trust),dealer:toYi(dealer),total:toYi(total)};
+}
+export function parseBfi82u(j,day){
+ if(!j||j.stat!=='OK'||!Array.isArray(j.data))return null;
+ const d=String(j.date||'');const iso=d.length===8?`${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}`:null;
+ if(day&&iso&&iso!==day)return null;
+ return sumUnits(j.data.map(r=>[r?.[0],r?.[3]]));
+}
+export function parseTpexSummary(j,day){
+ if(!j)return null;
+ // www/zh-tw/insti/summary 形狀（tables/fields/data）與舊版彙總表皆以單位名稱列解析；日期不符不採用
+ const tables=Array.isArray(j.tables)?j.tables:[j];
+ for(const t of tables){
+  if(!Array.isArray(t?.data))continue;
+  const d=String(t.date||j.date||'').replaceAll('/','-');
+  const m=d.match(/^(\d{3})-(\d{2})-(\d{2})$/);
+  const iso=m?`${Number(m[1])+1911}-${m[2]}-${m[3]}`:(/^\d{4}-\d{2}-\d{2}$/.test(d)?d:null);
+  if(day&&iso&&iso!==day)continue;
+  const fields=(t.fields||[]).map(f=>String(f).replace(/[\s　]/g,''));
+  let netIx=fields.findIndex(f=>f.includes('買賣超')||f.includes('買賣差額'));
+  if(netIx<0)netIx=3;
+  const parsed=sumUnits(t.data.map(r=>Array.isArray(r)?[r[0],r[netIx]]:[r?.['單位名稱']||r?.Unit||r?.Name,r?.['買賣超']??r?.['買賣差額']??r?.Net]));
+  if(parsed)return parsed;
+ }
+ // OpenAPI 陣列形狀（欄位名未實測，僅在可辨識單位名稱與買賣超欄位時採用）
+ if(Array.isArray(j)){
+  const parsed=sumUnits(j.map(r=>{
+   if(!r||typeof r!=='object')return [null,null];
+   const name=r['單位名稱']||r.Unit||r.Name||Object.values(r).find(v=>typeof v==='string'&&/外資|投信|自營|合計/.test(v));
+   const net=r['買賣超']??r['買賣差額']??r.Net??r.Difference;
+   return [name,net];
+  }));
+  if(parsed)return parsed;
+ }
+ return null;
+}
+const addAmt=(a,b)=>a&&b?{foreign:Math.round((a.foreign+b.foreign)*100)/100,trust:Math.round((a.trust+b.trust)*100)/100,dealer:Math.round((a.dealer+b.dealer)*100)/100,total:Math.round((a.total+b.total)*100)/100}:a||b||null;
+async function fetchJson(url){const r=await fetch(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error(url.split('?')[0]+' '+r.status);return r.json();}
+export async function fetchInstAmount(oldAmount,index,marketDate,fetchImpl=fetchJson){
+ try{
+  let dates=(index?.series||[]).map(x=>x.date).filter(Boolean).slice(-5);
+  if(dates.length<5){
+   const base=marketDate||index?.date||day(Date.now());
+   const out=[];let cur=Date.parse(base+'T00:00:00Z');
+   while(out.length<5){const dow=new Date(cur).getUTCDay();if(dow!==0&&dow!==6)out.push(new Date(cur).toISOString().slice(0,10));cur-=86400000;}
+   dates=[...new Set([...out.reverse(),...dates])].sort().slice(-5);
+  }
+  const series=[];
+  for(const d of dates){
+   const ymd=d.replaceAll('-',''),slash=d.replaceAll('-','/');
+   const [twse,tpex]=await Promise.all([
+    fetchImpl(`https://www.twse.com.tw/rwd/zh/fund/BFI82U?response=json&dayDate=${ymd}&type=day`).then(j=>parseBfi82u(j,d)).catch(e=>{console.log('BFI82U failed',d,e.message);return null;}),
+    fetchImpl(`https://www.tpex.org.tw/www/zh-tw/insti/summary?date=${encodeURIComponent(slash)}&response=json`).then(j=>parseTpexSummary(j,d)).catch(e=>{console.log('TPEx summary failed',d,e.message);return null;})
+   ]);
+   if(twse||tpex)series.push({date:d,twse:twse||null,tpex:tpex||null,combined:addAmt(twse,tpex)});
+  }
+  if(!series.length)return oldAmount||null;
+  // 與舊 series 合併（新值優先），保留近5日；抓取失敗的日期沿用舊值
+  const byDate=new Map([...(oldAmount?.series||[]),...series].map(x=>[x.date,x]));
+  const merged=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-5);
+  const last=merged[merged.length-1];
+  return {date:last.date,unit:'億元',scope:last.tpex?'TWSE+TPEx':'TWSE',twse:last.twse,tpex:last.tpex,combined:last.combined,series:merged};
+ }catch(e){console.log('Inst amount fetch failed, keep previous:',e.message);return oldAmount||null;}
+}
+async function main(){if(!base||!key)throw Error('Missing Supabase secrets');const now=Date.now();const [articles,companies,stocks,latest,old]=await Promise.all([all(`news_articles?select=id,title,url,source_id,published_at,summary&published_at=gte.${encodeURIComponent(new Date(now-91*86400000).toISOString())}&order=published_at.desc,id.asc`),all('companies?select=ticker,name,market,industry_code&active_common=eq.true&order=ticker'),all('gmi_screen_snapshot?select=ticker,trade_date,generated_at,close,return1,return3,return5,return20,volume_ratio,turnover_proxy&order=ticker'),api('stock_prices?select=trade_date&order=trade_date.desc&limit=1'),api('gmi_theme_snapshot?select=payload&id=eq.1')]);const md=latest[0]?.trade_date;const fresh=stocks.length&&stocks.every(s=>s.trade_date===md&&s.generated_at===stocks[0].generated_at);const payload=build(articles,companies,fresh?stocks:[],now,old[0]?.payload,fresh?md:null);payload.index=await fetchIndex(old[0]?.payload?.index||null);payload.instAmount=await fetchInstAmount(old[0]?.payload?.instAmount||null,payload.index,md);await api('gmi_theme_snapshot?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:1,payload})});console.log(`Themes: scanned=${articles.length}, ranked=${payload.windows[7].rows.length}, market=${payload.marketDate||'unavailable'}`);}
 if(process.argv[1]?.endsWith('/themes.mjs'))await main();

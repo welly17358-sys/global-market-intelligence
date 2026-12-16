@@ -573,7 +573,7 @@ function computeAmtList(instRows,dates,snapMap,basis,period,dir){
 }
 
 async function amtView(){
- content.innerHTML=`<h2>法人買賣金額排行</h2><p class="subnote">法人買賣超股數乘最新收盤價估算金額（億元），非官方公布金額；近5日也用最新收盤價估算，缺日不計。金額只顯示、不納入潛力股評分，僅供研究，不構成投資建議。</p><div id="amtMeta">讀取中…</div><div class="screenfilters"><label>法人別<select id="amtBasis"><option value="total_net">合計（外資＋投信＋自營）</option><option value="foreign_net">外資</option><option value="trust_net">投信</option><option value="dealer_net">自營商</option></select></label><label>期間<select id="amtPeriod"><option value="1">今日</option><option value="5" selected>近5日</option></select></label><label>方向<select id="amtDir"><option value="buy">買超排行</option><option value="sell">賣超排行</option></select></label><label>市場<select id="amtMarket"><option value="all">全部</option><option>TWSE</option><option>TPEx</option></select></label></div><div id="amtResults" class="tablewrap">讀取中…</div><p><button id="amtPrev">上一頁</button> <button id="amtNext">下一頁</button> <span id="amtPage"></span></p>`;
+ content.innerHTML=`<h2>法人買賣金額排行</h2><p class="subnote">法人買賣超股數乘最新收盤價估算金額（億元，普通股估算，不含 ETF），非官方公布金額；近5日也用最新收盤價估算，缺日不計。金額只顯示、不納入潛力股評分，僅供研究，不構成投資建議。</p><div id="amtMeta">讀取中…</div><div class="screenfilters"><label>法人別<select id="amtBasis"><option value="total_net">合計（外資＋投信＋自營）</option><option value="foreign_net">外資</option><option value="trust_net">投信</option><option value="dealer_net">自營商</option></select></label><label>期間<select id="amtPeriod"><option value="1">今日</option><option value="5" selected>近5日</option></select></label><label>方向<select id="amtDir"><option value="buy">買超排行</option><option value="sell">賣超排行</option></select></label><label>市場<select id="amtMarket"><option value="all">全部</option><option>TWSE</option><option>TPEx</option></select></label></div><div id="amtResults" class="tablewrap">讀取中…</div><p><button id="amtPrev">上一頁</button> <button id="amtNext">下一頁</button> <span id="amtPage"></span></p>`;
  const meta=document.getElementById('amtMeta'),target=document.getElementById('amtResults'),prev=document.getElementById('amtPrev'),next=document.getElementById('amtNext'),pageEl=document.getElementById('amtPage');
  try{
   const [instRows,screen,peData]=await Promise.all([fetchThemeInst(),(async()=>{let out=[];for(let off=0;;off+=500){const r=await db.from('gmi_screen_snapshot').select('ticker,name,market,trade_date,close,return5,score,ma5,ma10,ma20,ma60,avg_volume5,avg_volume20').order('ticker').range(off,off+499);if(r.error)throw r.error;out.push(...r.data);if(r.data.length<500)break;}return out;})(),loadPePeerData()]);
@@ -880,7 +880,7 @@ async function fetchSentData(){
 }
 
 async function sentView(){
- content.innerHTML=`<h2>大盤情緒儀表板</h2><p class="subnote">漲跌家數、站上 MA20 比例與技術分分布看市場整體強弱；法人金額為買賣超股數乘最新快照收盤價估算，非官方公布金額，近5日也用最新收盤價估算。法人資料公布較晚，法人日期可能落後股價日期，請分開看。情緒指標僅供研究，不構成投資建議。</p><div id="sentMeta">讀取中…</div><div id="sentBody">讀取中…</div>`;
+ content.innerHTML=`<h2>大盤情緒儀表板</h2><p class="subnote">漲跌家數、站上 MA20 比例與技術分分布看市場整體強弱；法人金額為普通股估算（買賣超股數乘最新快照收盤價，不含 ETF），非官方公布金額；官方總金額見首頁總覽，近5日也用最新收盤價估算。法人資料公布較晚，法人日期可能落後股價日期，請分開看。情緒指標僅供研究，不構成投資建議。</p><div id="sentMeta">讀取中…</div><div id="sentBody">讀取中…</div>`;
  const meta=document.getElementById('sentMeta'),target=document.getElementById('sentBody');
  try{
   const data=await fetchSentData();
@@ -910,10 +910,21 @@ function scoreBarPct(score){return livelyClampPct(score)??0}
 function amtBarPct(amount,max){const a=numOrNull(amount),m=numOrNull(max);if(a==null||m==null||m<=0||a<=0)return 0;return Math.min(100,Math.max(4,100*a/m))}
 function sparkModel(series){const closes=(series||[]).map(x=>posNum(x?.close)).filter(x=>x!=null);if(closes.length<2)return null;const hi=Math.max(...closes),lo=Math.min(...closes),span=hi-lo;const points=closes.map((v,i)=>`${(4+i*312/(closes.length-1)).toFixed(1)},${(span>0?58-(v-lo)*52/span:32).toFixed(1)}`).join(' ');return {points,up:closes[closes.length-1]>=closes[0],count:closes.length}}
 
+// V2.25.0 官方法人金額（theme snapshot payload.instAmount，單位億元）；無資料回 null，首頁 fallback 普通股估算
+function officialInst(p){
+ const a=p?.instAmount;if(!a||!Array.isArray(a.series)||!a.series.length)return null;
+ const ok=x=>x&&['foreign','trust','dealer','total'].every(k=>numOrNull(x[k])!=null);
+ const series=a.series.filter(x=>x?.date&&ok(x.combined));
+ if(!series.length)return null;
+ const last=series[series.length-1];
+ const sum5={};for(const k of ['foreign','trust','dealer','total'])sum5[k]=Math.round(series.reduce((s,x)=>s+Number(x.combined[k]),0)*100)/100;
+ const scope=a.scope==='TWSE+TPEx'||last.tpex?'上市＋上櫃官方金額':'上市官方金額';
+ return {date:last.date,today:last.combined,five:sum5,days:series.length,range:series.length>1?series[0].date+' ～ '+last.date:last.date,scope};
+}
 // V2.23.0 四象限首頁總覽（V2.24.0 活潑化呈現）：重用既有 compute 函式與抓取方式，只呈現、不改計算
 async function homeView(){
  const card=(id,title,tab,dot)=>`<section class="homecard"><div class="homehead"><h3><span class="dot ${dot}"></span>${title}</h3><button class="homemore" data-home-tab="${tab}">看全部 →</button></div><div id="${id}">讀取中…</div></section>`;
- content.innerHTML='<h2>首頁總覽</h2><p class="subnote">四象限摘要，各卡日期分開標示；法人金額為買賣超股數乘最新收盤價估算，非官方公布金額。僅供研究，不構成投資建議。</p><div class="homegrid">'
+ content.innerHTML='<h2>首頁總覽</h2><p class="subnote">四象限摘要，各卡日期分開標示；法人總金額為官方金額（上市＋上櫃，抓不到上櫃時標明上市）；個股排行金額為普通股估算、不含 ETF。僅供研究，不構成投資建議。</p><div class="homegrid">'
   +card('homeSent','加權指數＋大盤情緒','sent','')
   +card('homeThemes','熱門題材升溫榜','themes','rose')
   +card('homeRank','潛力股排行','rank','amber')
@@ -946,9 +957,14 @@ async function homeView(){
    const arrow=idx&&Number(idx.change)>0?'▲':idx&&Number(idx.change)<0?'▼':'';
    const idxHtml=idx?`<div class="idxrow"><span class="idxlabel">加權指數</span><span class="idxbig ${glow(idx.change)}">${fmt(idx.close)}</span><span class="idxchg ${glow(idx.change)}">${arrow} ${signed(idx.changePct)}%</span></div><p class="muted">${esc(idx.date||'—')} 收盤（證交所官方）｜漲跌 ${signed(idx.change)} 點</p>${sparkHtml}`
     :'<p class="muted">加權指數待下次更新（Market data sync 跑過後顯示）。</p>';
+   const off=officialInst(p);
+   const instToday=off?off.today.total:s.instLatest.total;
+   const instFive=off?off.five.total:s.inst5.total;
+   const instDays=off?off.days:s.dates5.length;
+   const instLabel=off?`${off.scope}｜法人日 ${esc(off.date)}`:`估算（普通股，不含ETF）｜法人日 ${esc(s.latestInstDate||'—')}`;
    el.innerHTML=gauge+idxHtml
-    +`<p class="muted">行情日 ${esc(snapDate||'—')}｜法人日 ${esc(s.latestInstDate||'—')}</p>${bar}`
-    +`<div class="detailstats"><div>站上 MA20<br><strong>${fmt(s.aboveMa20)} / ${fmt(s.hasMa20)}（${pctText(s.aboveMa20Pct)}）</strong></div><div>法人今日合計<br><strong class="${tone(s.instLatest.total)}">${amt(s.instLatest.total)}</strong></div><div>法人近${s.dates5.length}日合計<br><strong class="${tone(s.inst5.total)}">${amt(s.inst5.total)}</strong></div></div>`;
+    +`<p class="muted">行情日 ${esc(snapDate||'—')}｜${instLabel}</p>${bar}`
+    +`<div class="detailstats"><div>站上 MA20<br><strong>${fmt(s.aboveMa20)} / ${fmt(s.hasMa20)}（${pctText(s.aboveMa20Pct)}）</strong></div><div>法人今日合計<br><strong class="${tone(instToday)}">${amt(instToday)}</strong></div><div>法人近${instDays}日合計<br><strong class="${tone(instFive)}">${amt(instFive)}</strong></div></div>`;
   }catch(e){if(el.isConnected)el.textContent='讀取失敗：'+e.message;}
  })();
  // 右上：熱門題材升溫榜＋法人近5日金額
@@ -1028,7 +1044,7 @@ async function homeView(){
  (async()=>{
   const el=document.getElementById('homeFlow');if(!el)return;
   try{
-   const [inst,screen]=await Promise.all([instP,screenP]);
+   const [inst,screen,p]=await Promise.all([instP,screenP,themeP.catch(()=>null)]);
    if(!el.isConnected)return;
    if(!inst.length){el.textContent='尚無法人資料。';return;}
    const s=computeSentiment(screen,inst);
@@ -1036,10 +1052,14 @@ async function homeView(){
    const dates=[...new Set(inst.map(r=>r.trade_date).filter(Boolean))].sort().reverse();
    const topBuy=computeAmtList(inst,dates,screenMap,'total_net',5,'buy').slice(0,5);
    const maxAmt=Math.max(0,...topBuy.map(x=>numOrNull(x.amount)||0));
-   const cell=(label,k)=>`<div class="flowcell"><div class="flabel">${label}</div><div class="flowbig ${glow(s.instLatest[k])}">${amt(s.instLatest[k])}</div><div class="fsub">近${s.dates5.length}日 <span class="${tone(s.inst5[k])}">${amt(s.inst5[k])}</span></div></div>`;
-   el.innerHTML=`<p class="muted">今日買賣超估算金額｜法人最新日 ${esc(s.latestInstDate||'—')}｜近${s.dates5.length}日 ${s.dates5.length?esc(s.dates5[s.dates5.length-1])+' ～ '+esc(s.dates5[0]):'—'}</p>`
+   const off=officialInst(p);
+   const todayAmt=off?off.today:s.instLatest;
+   const fiveAmt=off?off.five:s.inst5;
+   const days=off?off.days:s.dates5.length;
+   const cell=(label,k)=>`<div class="flowcell"><div class="flabel">${label}</div><div class="flowbig ${glow(todayAmt[k])}">${amt(todayAmt[k])}</div><div class="fsub">近${days}日 <span class="${tone(fiveAmt[k])}">${amt(fiveAmt[k])}</span></div></div>`;
+   el.innerHTML=`<p class="muted">${off?off.scope+'｜法人日 '+esc(off.date)+'｜近'+days+'日 '+esc(off.range):'估算（普通股，不含ETF）｜法人最新日 '+esc(s.latestInstDate||'—')+'｜近'+days+'日 '+(s.dates5.length?esc(s.dates5[s.dates5.length-1])+' ～ '+esc(s.dates5[0]):'—')}</p>`
     +`<div class="flowgrid">${cell('外資','foreign')}${cell('投信','trust')}${cell('自營商','dealer')}${cell('合計','total')}</div>`
-    +`<p class="muted">近${s.dates5.length}日合計買超前5</p>`
+    +`<p style="font-size:1.08rem;font-weight:800;margin:14px 0 6px">近${s.dates5.length}日合計買超前5（估算）</p><p class="muted">個股金額為普通股股數×收盤價估算，不含 ETF，非官方公布金額。</p>`
     +`<div class="ranklist">${topBuy.map((x,i)=>{const sc=screenMap.get(x.ticker);return `<div class="rankrow"><div class="rankcircle${i===0?' top':''}">${i+1}</div><div class="rankmain"><div class="rankname">${sc?`<button class="stocklink" data-home-amt="${esc(x.ticker)}">${esc(shortName(sc.name))}</button>`:esc(x.ticker)} <span class="muted">${esc(x.ticker)}</span></div><div class="amtbar"><div class="amtfill" style="width:${amtBarPct(x.amount,maxAmt)}%"></div></div></div><div class="rankval"><div class="big glowpos">${amt(x.amount)}</div></div></div>`}).join('')||'<p>尚無資料</p>'}</div>`;
    el.querySelectorAll('[data-home-amt]').forEach(b=>b.onclick=()=>{const sc=screenMap.get(b.dataset.homeAmt);if(sc)openStock({...sc,market_date:sc.trade_date});});
   }catch(e){if(el.isConnected)el.textContent='讀取失敗：'+e.message;}

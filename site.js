@@ -1,6 +1,9 @@
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 const config=window.GMI_CONFIG||{};
-const notice=document.getElementById('notice'),content=document.getElementById('content');
+const notice=document.getElementById('notice');
+const rootContent=document.getElementById('content');
+let content=rootContent;
+let headerStats=null; // V2.20.0 頁首三卡移到資料更新頁，refresh 存值供該頁渲染
 const configured=config.supabaseUrl?.startsWith('https://')&&!config.supabaseUrl.includes('YOUR-PROJECT')&&config.supabaseAnonKey&&!config.supabaseAnonKey.includes('YOUR-');
 const db=configured?createClient(config.supabaseUrl,config.supabaseAnonKey):null;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -45,9 +48,9 @@ async function refresh(){
   ]);
   if(twseLog.error)throw twseLog.error;
   if(latestPrice.error)throw latestPrice.error;
-  document.getElementById('newsCount').textContent=fmt(newsCount);
-  document.getElementById('stockCount').textContent=fmt(stockCount);
-  document.getElementById('syncStatus').textContent=logs[0]?.status==='success'?'成功':logs[0]?.status==='error'?'失敗':logs[0]?.status==='partial'?'部分完成':logs[0]?.status==='stale'?'來源未更新':'尚無紀錄';
+  headerStats={newsCount,stockCount,syncStatus:logs[0]?.status==='success'?'成功':logs[0]?.status==='error'?'失敗':logs[0]?.status==='partial'?'部分完成':logs[0]?.status==='stale'?'來源未更新':'尚無紀錄'};
+  const setStat=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v};
+  setStat('newsCount',fmt(newsCount));setStat('stockCount',fmt(stockCount));setStat('syncStatus',headerStats.syncStatus);
   const priceDay=latestPrice.data?.[0]?.trade_date??'無資料';
   const t=twseLog.data?.[0];
   const priceStatus='（資料庫最大日期，不代表全市場完整）';
@@ -63,17 +66,39 @@ async function stockView(){
  async function render(){const id=++seq,needle=input.value.trim();prev.disabled=next.disabled=true;if(!/^\d{0,6}$/.test(needle)){target.textContent='請輸入數字代號';return}target.textContent='讀取中…';try{const r=await db.rpc('gmi_metrics',{p_prefix:needle,p_offset:page*50,p_limit:51});if(id!==seq)return;if(r.error)throw r.error;const rows=r.data||[];const fields=['close','return1','return3','return5','return10','return20','return60','ma5','ma10','ma20','ma60','volume','avg_volume5','avg_volume20','volume_ratio'];const labels=['收盤','1日%','3日%','5日%','10日%','20日%','60日%','MA5','MA10','MA20','MA60','成交量','5日均量','20日均量','均量比'];target.innerHTML='<table><thead><tr><th>代號</th><th>名稱</th><th>最後有效日</th><th>狀態</th>'+labels.map(x=>`<th>${x}</th>`).join('')+'</tr></thead><tbody>'+rows.slice(0,50).map(x=>`<tr><td>${esc(x.ticker)}</td><td><button class="stocklink" data-ticker="${esc(x.ticker)}" title="${esc(x.name)}">${esc(shortName(x.name))}</button></td><td>${esc(x.trade_date||'—')}</td><td>${x.trade_date&&x.trade_date===x.market_date?'當日有價':'缺當日行情'}</td>${fields.map(k=>`<td class="${k.startsWith('return')?tone(x[k]):''}">${fmt(x[k])}${k.startsWith('return')&&x[k]!=null?'%':''}</td>`).join('')}</tr>`).join('')+'</tbody></table>';target.querySelectorAll('.stocklink').forEach(b=>b.onclick=()=>openStock(rows.find(x=>x.ticker===b.dataset.ticker)));info.textContent=`第 ${page+1} 頁`;prev.disabled=page===0;next.disabled=rows.length<=50;}catch(e){if(id===seq)target.textContent='讀取失敗：'+e.message}}
  input.addEventListener('input',()=>{clearTimeout(t);page=0;++seq;t=setTimeout(render,300)});prev.onclick=()=>{if(page>0){page--;render()}};next.onclick=()=>{page++;render()};await render();
 }
-async function show(tab){active=tab;document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===tab;b.classList.toggle('active',on);if(on)b.scrollIntoView({block:'nearest',inline:'nearest'});});content.textContent='讀取中…';
- try{
- if(tab==='news'){
+// V2.20.0 分頁合併第2批：模式容器，原 view 內容原樣搬移，只換渲染容器
+async function modeView(modes){
+ rootContent.innerHTML='<nav class="tabs modetabs">'+modes.map(([k,label])=>`<button data-mode="${k}">${label}</button>`).join('')+'</nav><div id="modeBody">讀取中…</div>';
+ const body=document.getElementById('modeBody');
+ async function pick(key){
+  rootContent.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===key));
+  content=body;body.textContent='讀取中…';
+  try{await modes.find(m=>m[0]===key)[2]()}catch(e){if(body.isConnected)body.textContent='讀取失敗：'+e.message}
+ }
+ rootContent.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>pick(b.dataset.mode));
+ await pick(modes[0][0]);
+}
+async function newsBriefView(){
   const r=await db.from('market_briefs').select('brief_date,kind,category,title,summary,importance_score,source_urls,generated_at').order('brief_date',{ascending:false}).order('importance_score',{ascending:false}).limit(100);
   if(r.error)throw r.error;
   const all=r.data||[],day=all[0]?.brief_date,rows=all.filter(x=>x.brief_date===day);
   const section=(kind,heading)=>{const items=rows.filter(x=>x.kind===kind);return `<h3>${heading}（${items.length}）</h3>`+(items.length?items.map(x=>{const links=(Array.isArray(x.source_urls)?x.source_urls:[]).map(z=>`<a href="${esc(validUrl(z.url))}" target="_blank" rel="noopener noreferrer">${esc(z.source||'原始來源')}</a>`).join(' · ');return `<div class="item"><strong>${esc(x.title)}</strong><small>${esc(x.category)} · 重要性 ${esc(x.importance_score)}/100</small><p>${esc(x.summary)}</p><small>來源：${links||'未提供'}</small></div>`}).join(''):'本次沒有符合條件的事件。')};
   content.innerHTML='<h2>每日市場情報摘要</h2><p class="subnote">'+(day?'摘要日期：'+esc(day):'尚無摘要')+'｜規則式篩選與標題摘要，非 AI 全文分析；事件重要性不代表股價漲跌機率。新聞來源目前僅 TechNews。</p>'+(day?section('event','重大市場事件')+section('trend','產業與技術趨勢'):'請先在 Supabase 執行 sql/v20_briefs.sql，再到 GitHub Actions 執行 Market data sync 產生摘要。');
- }else if(tab==='stocks')await stockView();
+}
+async function mopsView(){
+  const rows=await query('mops_disclosures','ticker,title,url,published_at',60,'published_at');
+  content.innerHTML='<h2>MOPS 重大訊息</h2><p class="muted">官方重大訊息同步；連結通往 MOPS 查詢入口。</p>'+(rows.length?rows.map(x=>`<div class="item"><a href="${esc(validUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a><small>${esc(x.ticker)} · ${esc(date(x.published_at))}</small></div>`).join(''):'目前無資料。');
+}
+async function statusView(){
+ const stats=headerStats?`<div class="stats"><div class="stat">新聞筆數<strong id="newsCount">${fmt(headerStats.newsCount)}</strong></div><div class="stat">股票行情筆數<strong id="stockCount">${fmt(headerStats.stockCount)}</strong></div><div class="stat">最新同步狀態<strong id="syncStatus">${esc(headerStats.syncStatus)}</strong></div></div>`:'';
+  const rows=await query('sync_logs','source_id,status,records_count,finished_at,detail',30,'finished_at');
+  content.innerHTML='<h2>資料更新</h2>'+stats+'<h3>同步紀錄</h3><p class="muted">擷取新資料：GitHub → Actions → Manual market data sync → Run workflow。此頁的重新讀取按鈕只重新查詢 Supabase。</p>'+rows.map(x=>`<div class="item"><strong>${esc(x.source_id)} · ${esc(x.status)}</strong><small>${esc(date(x.finished_at))} · ${esc(x.records_count)} 筆 · ${esc(x.detail||'')}</small></div>`).join('');
+}
+async function show(tab){active=tab;content=rootContent;document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===tab;b.classList.toggle('active',on);if(on)b.scrollIntoView({block:'nearest',inline:'nearest'});});content.textContent='讀取中…';
+ try{
+ if(tab==='news')await modeView([['brief','情報摘要',newsBriefView],['events','新聞個股關聯',eventView],['mops','MOPS 公告',mopsView]]);
+ else if(tab==='stocks')await stockView();
  else if(tab==='screen')await screenView();
- else if(tab==='events')await eventView();
  else if(tab==='themes')await themeView();
  else if(tab==='rank')await rankView();
  else if(tab==='inst')await instView();
@@ -82,15 +107,8 @@ async function show(tab){active=tab;document.querySelectorAll('[data-tab]').forE
  else if(tab==='rev')await revView();
  else if(tab==='combo')await comboView();
  else if(tab==='sent')await sentView();
- else if(tab==='tracking')await trackingView();
- else if(tab==='backtest')await backtestView();
- else if(tab==='mops'){
-  const rows=await query('mops_disclosures','ticker,title,url,published_at',60,'published_at');
-  content.innerHTML='<h2>MOPS 重大訊息</h2><p class="muted">官方重大訊息同步；連結通往 MOPS 查詢入口。</p>'+(rows.length?rows.map(x=>`<div class="item"><a href="${esc(validUrl(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a><small>${esc(x.ticker)} · ${esc(date(x.published_at))}</small></div>`).join(''):'目前無資料。');
- }else{
-  const rows=await query('sync_logs','source_id,status,records_count,finished_at,detail',30,'finished_at');
-  content.innerHTML='<h2>同步紀錄</h2><p class="muted">擷取新資料：GitHub → Actions → Manual market data sync → Run workflow。此頁的重新讀取按鈕只重新查詢 Supabase。</p>'+rows.map(x=>`<div class="item"><strong>${esc(x.source_id)} · ${esc(x.status)}</strong><small>${esc(date(x.finished_at))} · ${esc(x.records_count)} 筆 · ${esc(x.detail||'')}</small></div>`).join('');
- }
+ else if(tab==='verify')await modeView([['tracking','績效追蹤',trackingView],['backtest','歷史回測',backtestView]]);
+ else await statusView();
  }catch(e){content.textContent='讀取失敗：'+e.message}
 }
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.tab)));

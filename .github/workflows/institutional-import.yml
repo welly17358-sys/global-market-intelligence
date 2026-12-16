@@ -3,13 +3,17 @@ on:
   workflow_dispatch:
     inputs:
       dates:
-        description: One to three verified trading dates (comma separated), blank = today (Taipei time)
+        description: One to three verified trading dates, comma separated (blank = today, Taipei)
         default: ''
         required: false
       dry_run:
         description: Validate only, no database writes
         type: boolean
         default: true
+  schedule:
+    # 週一至週五台北時間 18:35（UTC 10:35）自動匯入，在 Market data sync 之後；
+    # 兩者共用 concurrency group market-data-sync，不會同時執行
+    - cron: '35 10 * * 1-5'
 permissions:
   contents: read
 concurrency:
@@ -27,7 +31,10 @@ jobs:
       - run: node --check scripts/institutional-import.mjs
       - run: node scripts/institutional-import.mjs
         env:
-          IMPORT_DATES: ${{ inputs.dates }}
-          DRY_RUN: ${{ inputs.dry_run }}
+          # 排程觸發：日期留空（script 用台北今天）、實際寫入、休市無資料時跳過不報錯
+          # 手動觸發：完全依 inputs，行為與自動排程加入前相同
+          IMPORT_DATES: ${{ github.event_name == 'schedule' && '' || inputs.dates }}
+          DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || inputs.dry_run }}
+          ALLOW_NO_DATA: ${{ github.event_name == 'schedule' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

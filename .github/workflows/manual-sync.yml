@@ -1,6 +1,9 @@
 name: Market data sync
 on:
   workflow_dispatch:
+  schedule:
+    # 週一至週五台北時間 18:05（UTC 10:05）自動更新；GitHub 排程可能延遲數分鐘
+    - cron: '5 10 * * 1-5'
 permissions:
   contents: read
 concurrency:
@@ -9,7 +12,8 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 15 分鐘：Build dynamic themes 失敗會自動重試一次，需要額外時間
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -45,7 +49,8 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       - name: Build dynamic themes
         if: ${{ !cancelled() }}
-        run: npm run themes
+        # 資料庫查詢偶爾逾時（statement timeout），失敗自動等 30 秒重試一次
+        run: npm run themes || (sleep 30 && npm run themes)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

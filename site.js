@@ -102,8 +102,7 @@ async function show(tab){active=tab;content=rootContent;document.querySelectorAl
  else if(tab==='themes')await themeView();
  else if(tab==='rank')await rankView();
  else if(tab==='flow')await modeView([['streak','連買連賣',instView],['divergence','背離',divView],['amount','金額排行',amtView]]);
- else if(tab==='rev')await revView();
- else if(tab==='combo')await comboView();
+ else if(tab==='combo')await modeView([['combo','組合篩選',comboView],['rev','只看營收動能',revView]]);
  else if(tab==='sent')await sentView();
  else if(tab==='verify')await modeView([['tracking','績效追蹤',trackingView],['backtest','歷史回測',backtestView]]);
  else await statusView();

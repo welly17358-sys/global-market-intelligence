@@ -1,5 +1,55 @@
 <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Global Market Intelligence</title><style>
-:root{font-family:system-ui,"Noto Sans TC",sans-serif;color:#18273b;background:#f4f7fb}*{box-sizing:border-box}body{margin:0}header{background:#102943;color:white;padding:28px max(20px,calc((100vw - 1100px)/2))}header h1{margin:0 0 8px;font-size:26px}header p{margin:0;color:#d5e3f1}main{max-width:1100px;margin:auto;padding:22px 18px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat,.panel{background:white;border:1px solid #e0e6ed;border-radius:12px;padding:18px}.stat strong{display:block;font-size:23px;margin-top:6px}.muted{color:#64748b;font-size:13px}.tabs{display:flex;gap:8px;margin:24px 0;flex-wrap:wrap}button{border:1px solid #c9d5e2;background:white;border-radius:9px;padding:10px 15px;cursor:pointer}button.active{background:#153d66;color:white}.panel{margin-bottom:14px}.item{border-bottom:1px solid #e7ebf0;padding:14px 0}.item:last-child{border:0}.item a{color:#164c83;text-decoration:none;font-weight:600}.item small{display:block;margin-top:6px;color:#718096}input{padding:10px;border:1px solid #c9d5e2;border-radius:8px;width:100%;max-width:340px}.tablewrap{overflow-x:auto}.subnote{font-size:13px;color:#64748b;margin:12px 0}.pos{color:#13734a}.neg{color:#bb3333}.notice{padding:12px;border-radius:8px;background:#fff7e6;color:#805b1d;margin:12px 0}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px;border-bottom:1px solid #e5eaf0}th{font-size:13px;color:#64748b}@media(max-width:650px){.stats{grid-template-columns:1fr}header h1{font-size:21px}}
-
-main{max-width:1500px}.tablewrap{margin:12px 0;max-width:100%;overflow:auto}#stockTable table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0}#stockTable th,#stockTable td{white-space:nowrap;text-align:right;min-width:86px;font-variant-numeric:tabular-nums}#stockTable th:first-child,#stockTable td:first-child{position:sticky;left:0;min-width:76px;width:76px;max-width:76px;background:white;z-index:2;text-align:left}#stockTable th:nth-child(2),#stockTable td:nth-child(2){position:sticky;left:76px;width:150px;min-width:150px;max-width:150px;background:white;z-index:2;text-align:left;box-shadow:3px 0 5px #0001}.stocklink{border:0;padding:0;color:#164c83;background:none;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.pos{color:#b42318}.neg{color:#087443}.flat{color:#64748b}dialog{width:min(900px,95vw);max-height:90vh;overflow:auto;border:1px solid #c9d5e2;border-radius:12px;padding:20px}dialog::backdrop{background:#10294388}.detailstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0}.detailstats div{padding:10px;background:#f4f7fb;border-radius:8px}.chart svg{width:100%;height:auto;display:block}.chart{margin:12px 0}.detailhead{display:flex;justify-content:space-between;align-items:center;gap:8px}@media(max-width:650px){#stockTable th:nth-child(2),#stockTable td:nth-child(2){width:100px;min-width:100px;max-width:100px}.stocklink{max-width:80px}main{padding:12px}.panel{padding:12px}}
-.screenfilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:15px 0}.screenfilters label{display:block;font-size:13px}.screenfilters select{width:100%;padding:10px;border:1px solid #c9d5e2;border-radius:8px}.screenchecks{display:flex;flex-wrap:wrap;gap:15px}.screenchecks input{width:auto}#screenResults td,#screenResults th{white-space:nowrap}main,.panel,#content{min-width:0}</style></head><body><header><h1>Global Market Intelligence</h1><p>全球金融情報 × 台股資料分析｜V2.18.0｜自動更新</p></header><main><div class="stats"><div class="stat">新聞筆數<strong id="newsCount">—</strong></div><div class="stat">股票行情筆數<strong id="stockCount">—</strong></div><div class="stat">最新同步狀態<strong id="syncStatus">—</strong></div></div><div id="notice" class="notice">讀取中…</div><button id="reloadData" type="button">重新讀取 Supabase 資料</button><nav class="tabs"><button class="active" data-tab="news">每日情報摘要</button><button data-tab="stocks">台股行情</button><button data-tab="screen">股票篩選</button><button data-tab="events">新聞個股關聯</button><button data-tab="themes">熱門題材</button><button data-tab="rank">潛力股排行</button><button data-tab="inst">法人連買</button><button data-tab="div">法人背離</button><button data-tab="amt">法人金額</button><button data-tab="rev">營收動能</button><button data-tab="combo">組合篩選</button><button data-tab="sent">大盤情緒</button><button data-tab="tracking">績效追蹤</button><button data-tab="backtest">歷史回測</button><button data-tab="mops">MOPS 公告</button><button data-tab="status">資料更新</button></nav><section class="panel"><div id="content">載入中…</div></section><p class="muted">新聞與行情僅供研究，不構成投資建議。資料可能延遲；請以原始來源為準。</p></main><script src="config.js"></script><script type="module" src="site.js"></script></body></html>
+:root{--bg:#070d1a;--bg2:#0b1424;--card:#0e1a2e;--card2:#12233d;--line:#1e3a5c;--text:#e6f1ff;--muted:#8fb0d0;--accent:#22d3ee;--accent2:#38bdf8;--up:#ff5a5a;--down:#2ee6a8;--flat:#8fb0d0;font-family:system-ui,"Noto Sans TC",sans-serif;color:var(--text);background:var(--bg);color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 420px at 85% -80px,#123a66 0,transparent 60%),radial-gradient(700px 380px at -10% 0,#0a2e4a 0,transparent 55%),var(--bg);min-height:100vh}
+header{background:linear-gradient(120deg,#0a1830,#0d2b4d 55%,#083344);color:#fff;padding:28px max(20px,calc((100vw - 1500px)/2));border-bottom:1px solid var(--line);box-shadow:0 0 24px #22d3ee33}
+header h1{margin:0 0 8px;font-size:26px;letter-spacing:.5px;text-shadow:0 0 14px #22d3ee88}
+header p{margin:0;color:#b9d9f2}
+main{max-width:1500px;margin:auto;padding:22px 18px;min-width:0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.stat,.panel{background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 0 0 1px #22d3ee14,0 8px 24px #0006}
+.stat strong{display:block;font-size:23px;margin-top:6px;color:var(--accent);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;text-shadow:0 0 10px #22d3ee66}
+.panel{margin-bottom:14px;min-width:0}
+.muted{color:var(--muted);font-size:13px}
+.subnote{font-size:13px;color:var(--muted);margin:12px 0}
+.notice{padding:12px;border-radius:10px;background:#2a2110;color:#ffd98a;border:1px solid #6b5518;margin:12px 0}
+.tabs{display:flex;gap:8px;margin:24px 0;flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.tabs button{flex:0 0 auto;white-space:nowrap}
+button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;padding:10px 15px;cursor:pointer;transition:box-shadow .15s,border-color .15s}
+button:hover{border-color:var(--accent);box-shadow:0 0 10px #22d3ee55}
+button.active{background:linear-gradient(120deg,#0e7490,#0369a1);color:#fff;border-color:var(--accent);box-shadow:0 0 14px #22d3ee88}
+button:disabled{opacity:.45;cursor:default;box-shadow:none}
+.item{border-bottom:1px solid var(--line);padding:14px 0}.item:last-child{border:0}
+.item a{color:var(--accent2);text-decoration:none;font-weight:600}
+.item small{display:block;margin-top:6px;color:var(--muted)}
+a{color:var(--accent2)}
+input,select{padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg2);color:var(--text)}
+input{width:100%;max-width:340px}
+input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
+.tablewrap{margin:12px 0;max-width:100%;overflow:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans TC",monospace}
+th{font-size:13px;color:var(--muted);background:#0c1c33;position:sticky;top:0}
+tbody tr:hover{background:#14304f66}
+.pos{color:var(--up)}.neg{color:var(--down)}.flat{color:var(--flat)}
+.stocklink{border:0;padding:0;color:var(--accent2);background:none;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;box-shadow:none}
+.stocklink:hover{text-decoration:underline;box-shadow:none}
+#stockTable table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0}
+#stockTable th,#stockTable td{white-space:nowrap;text-align:right;min-width:86px}
+#stockTable th:first-child,#stockTable td:first-child{position:sticky;left:0;min-width:76px;width:76px;max-width:76px;background:var(--card);z-index:2;text-align:left}
+#stockTable th:nth-child(2),#stockTable td:nth-child(2){position:sticky;left:76px;width:150px;min-width:150px;max-width:150px;background:var(--card);z-index:2;text-align:left;box-shadow:3px 0 8px #000a}
+dialog{width:min(900px,95vw);max-height:90vh;overflow:auto;border:1px solid var(--accent);border-radius:16px;padding:20px;background:var(--card);color:var(--text);box-shadow:0 0 32px #22d3ee44}
+dialog::backdrop{background:#02060fd9}
+.detailstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0}
+.detailstats div{padding:10px;background:var(--bg2);border:1px solid var(--line);border-radius:10px}
+.detailstats strong{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--accent)}
+.chart{margin:12px 0}.chart svg{width:100%;height:auto;display:block}
+.chart svg text,dialog svg text{fill:var(--muted)}
+.detailhead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.screenfilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:15px 0}
+.screenfilters label{display:block;font-size:13px;color:var(--muted)}
+.screenfilters select{width:100%}
+.screenchecks{display:flex;flex-wrap:wrap;gap:15px}.screenchecks input{width:auto}
+#screenResults td,#screenResults th{white-space:nowrap}
+summary{cursor:pointer}
+@media(max-width:650px){.stats{grid-template-columns:1fr}header h1{font-size:21px}main{padding:12px}.panel{padding:12px}#stockTable th:nth-child(2),#stockTable td:nth-child(2){width:100px;min-width:100px;max-width:100px}.stocklink{max-width:80px}}
+</style></head><body><header><h1>Global Market Intelligence</h1><p>全球金融情報 × 台股資料分析｜V2.19.0｜深色霓虹介面</p></header><main><div class="stats"><div class="stat">新聞筆數<strong id="newsCount">—</strong></div><div class="stat">股票行情筆數<strong id="stockCount">—</strong></div><div class="stat">最新同步狀態<strong id="syncStatus">—</strong></div></div><div id="notice" class="notice">讀取中…</div><button id="reloadData" type="button">重新讀取 Supabase 資料</button><nav class="tabs"><button class="active" data-tab="news">每日情報摘要</button><button data-tab="stocks">台股行情</button><button data-tab="screen">股票篩選</button><button data-tab="events">新聞個股關聯</button><button data-tab="themes">熱門題材</button><button data-tab="rank">潛力股排行</button><button data-tab="inst">法人連買</button><button data-tab="div">法人背離</button><button data-tab="amt">法人金額</button><button data-tab="rev">營收動能</button><button data-tab="combo">組合篩選</button><button data-tab="sent">大盤情緒</button><button data-tab="tracking">績效追蹤</button><button data-tab="backtest">歷史回測</button><button data-tab="mops">MOPS 公告</button><button data-tab="status">資料更新</button></nav><section class="panel"><div id="content">讀取中…</div></section><p class="muted">新聞與行情僅供研究，不構成投資建議。資料可能延遲；請以原始來源為準。</p></main><script src="config.js"></script><script type="module" src="site.js"></script></body></html>

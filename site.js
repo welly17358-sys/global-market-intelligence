@@ -101,9 +101,7 @@ async function show(tab){active=tab;content=rootContent;document.querySelectorAl
  else if(tab==='screen')await screenView();
  else if(tab==='themes')await themeView();
  else if(tab==='rank')await rankView();
- else if(tab==='inst')await instView();
- else if(tab==='div')await divView();
- else if(tab==='amt')await amtView();
+ else if(tab==='flow')await modeView([['streak','連買連賣',instView],['divergence','背離',divView],['amount','金額排行',amtView]]);
  else if(tab==='rev')await revView();
  else if(tab==='combo')await comboView();
  else if(tab==='sent')await sentView();

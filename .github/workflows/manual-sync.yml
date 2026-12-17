@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   schedule:
     # 週一至週五台北時間 18:05（UTC 10:05）自動更新；GitHub 排程可能延遲數分鐘
-    - cron: '5 10 * * 1-5'
+    - cron: '5 12 * * 1-5'
 permissions:
   contents: read
 concurrency:

@@ -13,7 +13,7 @@ on:
   schedule:
     # 週一至週五台北時間 18:35（UTC 10:35）自動匯入，在 Market data sync 之後；
     # 兩者共用 concurrency group market-data-sync，不會同時執行
-    - cron: '35 10 * * 1-5'
+    - cron: '35 12 * * 1-5'
 permissions:
   contents: read
 concurrency:

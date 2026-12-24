@@ -2,7 +2,7 @@ name: Market data sync
 on:
   workflow_dispatch:
   schedule:
-    # 週一至週五台北時間 18:05（UTC 10:05）自動更新；GitHub 排程可能延遲數分鐘
+    # 週一至週五台北時間 20:05（UTC 12:05）自動更新，一次跑完股價與法人；GitHub 排程可能延遲
     - cron: '5 12 * * 1-5'
 permissions:
   contents: read
@@ -12,8 +12,8 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    # 15 分鐘：Build dynamic themes 失敗會自動重試一次，需要額外時間
-    timeout-minutes: 15
+    # 25 分鐘：themes 失敗重試一次，加上最後的法人匯入（含自動補漏）
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -62,5 +62,16 @@ jobs:
       - name: Track ranking performance
         run: npm run track
         env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      - name: Import institutional data (auto backfill)
+        if: ${{ !cancelled() }}
+        # V2.27.0 合併：法人匯入併入同一個排程，依序在股價更新後執行；
+        # 日期留空觸發自動補漏（檢查最近 8 個平日、補齊缺漏交易日）
+        run: node scripts/institutional-import.mjs
+        env:
+          IMPORT_DATES: ''
+          DRY_RUN: 'false'
+          ALLOW_NO_DATA: 'true'
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

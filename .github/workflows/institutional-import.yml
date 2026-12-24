@@ -10,10 +10,8 @@ on:
         description: Validate only, no database writes
         type: boolean
         default: true
-  schedule:
-    # 週一至週五台北時間 18:35（UTC 10:35）自動匯入，在 Market data sync 之後；
-    # 兩者共用 concurrency group market-data-sync，不會同時執行
-    - cron: '35 12 * * 1-5'
+  # V2.27.0：排程已合併到 Market data sync（最後一步自動跑法人匯入含補漏），
+  # 這裡只保留手動觸發，特殊情況才需要單獨補跑
 permissions:
   contents: read
 concurrency:
@@ -31,8 +29,7 @@ jobs:
       - run: node --check scripts/institutional-import.mjs
       - run: node scripts/institutional-import.mjs
         env:
-          # 排程觸發：日期留空（script 用台北今天）、實際寫入、休市無資料時跳過不報錯
-          # 手動觸發：完全依 inputs，行為與自動排程加入前相同
+          # 手動觸發：完全依 inputs；日期留空 = 台北今天
           IMPORT_DATES: ${{ github.event_name == 'schedule' && '' || inputs.dates }}
           DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || inputs.dry_run }}
           ALLOW_NO_DATA: ${{ github.event_name == 'schedule' }}
